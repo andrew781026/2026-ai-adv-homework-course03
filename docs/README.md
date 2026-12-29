@@ -19,6 +19,8 @@
 | API 文件 | swagger-jsdoc | ^6.2.8 |
 | 測試框架 | Vitest | ^2.1.9 |
 | HTTP 測試 | supertest | ^7.2.2 |
+| E2E 測試 | Playwright（@playwright/test） | ^1.66.1 |
+| Postman 轉換 | openapi-to-postmanv2 | ^6.5.0 |
 
 ## 快速開始
 

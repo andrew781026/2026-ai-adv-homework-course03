@@ -7,6 +7,7 @@
 | 檔案名稱（路由） | camelCase | `authRoutes.js`, `adminProductRoutes.js` |
 | 檔案名稱（middleware） | camelCase | `authMiddleware.js`, `errorHandler.js` |
 | 檔案名稱（測試） | camelCase + `.test.js` | `auth.test.js`, `adminOrders.test.js` |
+| 檔案名稱（E2E 測試） | kebab-case + `.spec.js` | `checkout-ecpay.spec.js` |
 | 檔案名稱（前端 JS） | kebab-case | `header-init.js`, `admin-products.js` |
 | 檔案名稱（EJS 模板） | kebab-case | `product-detail.ejs`, `order-detail.ejs` |
 | 資料庫表名 | snake_case（複數） | `users`, `cart_items`, `order_items` |
@@ -37,8 +38,8 @@ module.exports = db;
 ```
 
 注意事項：
-- `vitest.config.js` 使用 ESM（`import`），因為 Vitest 要求
-- 測試檔案（`tests/unit|integration/*.test.js`、`tests/e2e/*.spec.js`）使用 CommonJS；Vitest 設定檔為 `.mjs`
+- Vitest 設定檔（`vitest.unit.config.mjs`、`vitest.integration.config.mjs`）與 `tests/helpers/summary-reporter.mjs` 使用 ESM（`.mjs`）
+- 測試檔案（`tests/unit|integration/*.test.js`、`tests/e2e/*.spec.js`）、`playwright.config.js` 使用 CommonJS
 - 前端 JS（`public/js/`）在瀏覽器中以 `<script>` 載入，使用全域變數模式
 
 ## 新增 API 端點步驟
@@ -95,7 +96,7 @@ router.get('/profile', authMiddleware, (req, res) => { ... });
 ```
 
 6. **撰寫測試**：純函式放 `tests/unit/`；跨路由 + DB 的流程放 `tests/integration/`；瀏覽器流程放 `tests/e2e/`
-7. **更新 vitest.config.js**：在 `sequence.files` 中加入新測試檔案（注意順序依賴）
+7. **無需登記測試檔**：Vitest 設定以 `include` 自動收集 `tests/unit/**/*.test.js`、`tests/integration/**/*.test.js`；Unit 檔案循序執行（`fileParallelism: false`），新測試勿依賴其他檔案的資料
 
 ## 新增 Middleware 步驟
 
@@ -150,14 +151,17 @@ CREATE TABLE IF NOT EXISTS your_table (
 | `FRONTEND_URL` | CORS 允許來源 | 選填 | `http://localhost:3001`（app.js fallback） |
 | `ADMIN_EMAIL` | 種子管理員信箱 | 選填 | `admin@hexschool.com` |
 | `ADMIN_PASSWORD` | 種子管理員密碼 | 選填 | `12345678` |
-| `NODE_ENV` | 執行環境 | 選填 | 無（影響 bcrypt salt rounds：`test` → 1，其他 → 10） |
+| `NODE_ENV` | 執行環境 | 選填 | 無（`test` 時種子管理員的 bcrypt rounds 為 1，其他為 10；註冊端點固定 10） |
 | `DB_PATH` | SQLite 檔案路徑，`:memory:` 為記憶體資料庫 | 選填 | `<專案>/database.sqlite`（測試設定會自動覆寫） |
 | `E2E_BASE_URL` | Playwright 測試目標網址 | 選填 | `http://localhost:3001` |
 | `E2E_EMAIL` / `E2E_PASSWORD` | E2E 登入帳號 | 選填 | `admin@hexschool.com` / `12345678` |
-| `ECPAY_MERCHANT_ID` | 綠界商店代號 | 選填（目前未使用） | `3002607` |
-| `ECPAY_HASH_KEY` | 綠界 HashKey | 選填（目前未使用） | — |
-| `ECPAY_HASH_IV` | 綠界 HashIV | 選填（目前未使用） | — |
-| `ECPAY_ENV` | 綠界環境 | 選填（目前未使用） | `staging` |
+| `E2E_SCREENSHOT_BASE_URL` | E2E summary 中截圖連結的網址前綴（CI 指向 `e2e-screenshots` 分支） | 選填 | 無（使用相對路徑 `shots/`） |
+| `SUMMARY_NAME` / `SUMMARY_TITLE` | Vitest summary reporter 的輸出檔名與標題 | 選填 | `vitest` / `Vitest 測試結果` |
+| `TEST_DB_PATH` | Unit 測試暫存資料庫路徑（由 `vitest.unit.config.mjs` 自動設定，勿手動設定） | — | `os.tmpdir()/flower-shop-test-<pid>.sqlite` |
+| `ECPAY_MERCHANT_ID` | 綠界商店代號（`src/utils/ecpay.js`） | 選填 | `3002607`（測試特店） |
+| `ECPAY_HASH_KEY` | 綠界 HashKey | 選填 | 測試特店 HashKey |
+| `ECPAY_HASH_IV` | 綠界 HashIV | 選填 | 測試特店 HashIV |
+| `ECPAY_ENV` | 綠界環境：`production` 以外皆使用 staging | 選填 | `staging` |
 
 ## JSDoc / OpenAPI 格式說明
 
@@ -210,14 +214,14 @@ CREATE TABLE IF NOT EXISTS your_table (
 
 ### 標記規則
 
-- `tags`：功能分類，使用 `[Auth]`、`[Products]`、`[Cart]`、`[Orders]`、`[Admin Products]`、`[Admin Orders]`
+- `tags`：功能分類，使用 `[Auth]`、`[Products]`、`[Cart]`、`[Orders]`、`[Shipping]`、`[Admin Products]`、`[Admin Orders]`
 - `security`：需認證的端點加上 `- bearerAuth: []`，購物車端點同時列出 `- sessionId: []`
 - `responses`：每個可能的 HTTP 狀態碼都應列出（200/201/400/401/403/404/409）
 - 所有回應 schema 必須包含 `data`、`error`、`message` 三個頂層欄位
 
 ## 計畫歸檔流程
 
-1. 計畫檔案命名格式：`YYYY-MM-DD-<feature-name>.md`
+1. 計畫檔案命名格式：`YYYY-MM-DD-<feature-name>.md`（早期的 `archive/ecpay-integration.md` 建立時未帶日期，保留原名）
 2. 計畫文件結構：User Story → Spec → Tasks
 3. 功能完成後：移至 `docs/plans/archive/`
 4. 更新 `docs/FEATURES.md` 和 `docs/CHANGELOG.md`
