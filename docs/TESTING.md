@@ -46,7 +46,7 @@
 | `tests/unit/auth.test.js` | 註冊、登入、重複 email、個人資料 |
 | `tests/unit/products.test.js` | 商品列表、分頁、詳情、404 |
 | `tests/unit/cart.test.js` | 購物車 CRUD、訪客 vs 登入 |
-| `tests/unit/orders.test.js` | 建立訂單、空購物車、認證、列表、詳情、付款 |
+| `tests/unit/orders.test.js` | 建立訂單、空購物車、未登入、列表、詳情、不存在的訂單 404（`PATCH /api/orders/:id/pay` 目前無測試） |
 | `tests/unit/adminProducts.test.js` | 後台商品 CRUD、權限 |
 | `tests/unit/adminOrders.test.js` | 後台訂單列表、詳情、篩選 |
 | `tests/integration/order-flow.test.js` | 登入 → 取得商品 → 加入購物車 → 建立含配送資訊的訂單；驗證狀態碼與格式、orders / order_items 寫入、運費、總額、庫存扣除、購物車清空；失敗情境（庫存不足、配送方式不合法、交易中途錯誤 rollback）不留訂單、不扣庫存 |
