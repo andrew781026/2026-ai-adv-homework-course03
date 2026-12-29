@@ -52,3 +52,4 @@ tests/e2e/screenshots/
 
 # Vitest summary reporter output (CI run Summary)
 summary/
+tests/e2e/summary/
