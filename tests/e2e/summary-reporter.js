@@ -47,7 +47,8 @@ class SummaryReporter {
     const rows = [...this.rows.values()];
     const byFile = new Map();
     for (const row of rows) {
-      const file = relative(this.rootDir, row.test.location.file);
+      // 與 Unit / Integration summary 一致，顯示相對專案根目錄的路徑
+      const file = relative(process.cwd(), row.test.location.file);
       byFile.set(file, [...(byFile.get(file) || []), row]);
     }
 
@@ -58,7 +59,7 @@ class SummaryReporter {
       failed ? `${failed} failed` : '',
       count('skipped') ? `${count('skipped')} skipped` : '',
       `${rows.length} total`,
-      `${(full.duration / 1000).toFixed(1)}s`,
+      formatDuration(full.duration),
     ].filter(Boolean);
     const head = [`## ${failed || full.status !== 'passed' ? '❌' : '✅'} E2E 測試結果`, '', `**${totals.join(' · ')}**`, ''];
     const withImages = [...head];
@@ -82,7 +83,7 @@ class SummaryReporter {
         const error = result.error && result.error.message
           ? `<br>❗ <code>${cell(stripAnsi(result.error.message).split('\n')[0].slice(0, 200))}</code>`
           : '';
-        const time = `${(result.duration / 1000).toFixed(1)}s`;
+        const time = formatDuration(result.duration);
         const text = `<b>${cell(title)}</b><br>${cell(description)}${error}`;
 
         const stepLinks = steps.length
@@ -123,6 +124,9 @@ class SummaryReporter {
     return false;
   }
 }
+
+/** 與 Unit / Integration summary 相同的耗時格式：未滿 1 秒顯示 ms，否則顯示一位小數秒 */
+const formatDuration = (ms) => (ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
 
 /** 跳脫 HTML-in-Markdown 表格儲存格（`|` 會結束儲存格） */
 const cell = (s) =>

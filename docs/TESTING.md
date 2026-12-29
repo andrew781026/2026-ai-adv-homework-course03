@@ -97,8 +97,8 @@ npm run postman   # = npm run openapi && node scripts/generate-postman.js
 
 **Unit / Integration**：
 
-- `tests/helpers/summary-reporter.mjs`（Vitest 自訂 reporter）把結果寫成 `summary/<SUMMARY_NAME>.md`：標題、一行總計，每個測試檔一張表（狀態、測試名稱、耗時；失敗附錯誤第一行，失敗的檔案預設展開）
-- workflow 最後一步彙整兩層結果表與各自明細，寫入 `$GITHUB_STEP_SUMMARY`；Unit 失敗時 Integration 仍會執行
+- `tests/helpers/summary-reporter.mjs`（Vitest 自訂 reporter）把結果寫成 `summary/<SUMMARY_NAME>.md`，格式與 E2E summary 相同：標題、一行總計，每個測試檔一張表（狀態、測試名稱與說明、耗時；失敗附錯誤第一行），僅少截圖欄。測試內可設 `task.meta.description` 補充說明
+- workflow 最後一步把 Unit、Integration 的 summary 寫入 `$GITHUB_STEP_SUMMARY`；Unit 失敗時 Integration 仍會執行
 - 本機預覽：`SUMMARY_NAME=unit npm run test:unit -- --reporter=default --reporter=./tests/helpers/summary-reporter.mjs`（`summary/` 已 gitignore）
 
 ## 撰寫新測試

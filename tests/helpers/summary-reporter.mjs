@@ -4,7 +4,8 @@ import { join, relative } from 'node:path';
 /**
  * Vitest reporter：將測試結果寫成 Markdown，供 GitHub Actions run Summary 顯示。
  *
- * 格式：標題 + 一行總計，接著每個測試檔一張表（狀態、測試名稱、耗時；失敗時附錯誤第一行）。
+ * 格式與 tests/e2e/summary-reporter.js 相同：標題 + 一行總計，接著每個測試檔一張表
+ * （狀態、測試名稱與說明、耗時；失敗時附錯誤第一行），只是沒有截圖欄。
  * 輸出至 summary/<SUMMARY_NAME>.md（預設 vitest.md），workflow 再 cat 進 $GITHUB_STEP_SUMMARY。
  *
  * 環境變數：
@@ -46,34 +47,27 @@ export default class SummaryReporter {
 
     const count = (...states) => rows.filter((r) => states.includes(r.state)).length;
     const failed = count('fail', 'run');
-    const duration = ((Date.now() - this.startedAt) / 1000).toFixed(1);
+    const duration = formatDuration(Date.now() - this.startedAt);
     const totals = [
       `${count('pass')} passed`,
       failed ? `${failed} failed` : '',
       count('skip', 'todo') ? `${count('skip', 'todo')} skipped` : '',
       `${rows.length} total`,
-      `${duration}s`,
+      duration,
     ].filter(Boolean);
 
     const icon = failed || errors.length ? '❌' : '✅';
+    // 格式與 tests/e2e/summary-reporter.js 相同：標題、一行總計、每個測試檔一張表
     const out = [`## ${icon} ${title}`, '', `**${totals.join(' · ')}**`, ''];
 
     for (const [file, fileRows] of byFile) {
-      const fileFailed = fileRows.some((r) => r.state === 'fail' || r.state === 'run');
-      const passed = fileRows.filter((r) => r.state === 'pass').length;
-      // 全數通過的檔案預設收合，失敗的展開
-      out.push(
-        `<details${fileFailed ? ' open' : ''}>`,
-        `<summary><b>${cell(file)}</b>（${passed}/${fileRows.length}）</summary>`,
-        '',
-        '| | 測試 | 時間 |',
-        '|:-:|---|--:|'
-      );
+      out.push(`### ${file}`, '', '| | 測試 | 時間 |', '|:-:|---|--:|');
       for (const r of fileRows) {
+        const description = r.description ? `<br>${cell(r.description)}` : '';
         const err = r.error ? `<br>❗ <code>${cell(r.error)}</code>` : '';
-        out.push(`| ${STATUS[r.state] ?? r.state} | ${cell(r.title)}${err} | ${(r.duration / 1000).toFixed(2)}s |`);
+        out.push(`| ${STATUS[r.state] ?? r.state} | <b>${cell(r.title)}</b>${description}${err} | ${formatDuration(r.duration)} |`);
       }
-      out.push('', '</details>', '');
+      out.push('');
     }
 
     if (errors.length) {
@@ -97,6 +91,8 @@ function collect(tasks, path, rows) {
         state,
         title: [...path, task.name].join(' › '),
         duration: task.result?.duration ?? 0,
+        // 可在測試內以 task.meta.description 補充說明（對應 E2E 的 about()）
+        description: task.meta?.description ?? '',
         error: state === 'fail' ? firstError(task.result) : '',
       });
     }
@@ -107,6 +103,9 @@ function firstError(result) {
   const e = result?.errors?.[0];
   return e ? oneLine(e.message ?? String(e)) : '';
 }
+
+/** 與 E2E summary 相同的耗時格式：未滿 1 秒顯示 ms，否則顯示一位小數秒 */
+const formatDuration = (ms) => (ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
 
 const stripAnsi = (s) => s.replace(/\u001b\[[0-9;]*m/g, ''); // eslint-disable-line no-control-regex
 const oneLine = (s) => stripAnsi(String(s)).split('\n')[0].slice(0, 200);

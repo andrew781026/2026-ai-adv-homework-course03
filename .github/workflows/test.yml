@@ -56,25 +56,10 @@ jobs:
 
       - name: Write the run summary
         if: ${{ !cancelled() }}
-        env:
-          UNIT: ${{ steps.unit.outcome }}
-          INTEGRATION: ${{ steps.integration.outcome }}
         run: |
-          badge() { case "$1" in success) echo "✅ 通過";; failure) echo "❌ 失敗";; *) echo "⏭️ $1";; esac; }
-          {
-            echo "# 🌸 花卉電商測試報告"
-            echo
-            echo "| 層級 | 指令 | 結果 |"
-            echo "|---|---|:-:|"
-            echo "| Unit | \`npm run test:unit\` | $(badge "$UNIT") |"
-            echo "| Integration | \`npm run test:integration\` | $(badge "$INTEGRATION") |"
-            echo
-            echo "Node $(node -v) · commit \`${GITHUB_SHA::7}\` · E2E（Playwright + 綠界）結果見下方「E2E summary & screenshots」。"
-            echo
-            for f in summary/unit.md summary/integration.md; do
-              if [ -f "$f" ]; then cat "$f"; echo; fi
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
+          for f in summary/unit.md summary/integration.md; do
+            if [ -f "$f" ]; then cat "$f"; echo; fi
+          done >> "$GITHUB_STEP_SUMMARY"
 
   # 對 CI 上啟動的伺服器跑 Playwright E2E（含綠界 staging 網路 ATM 付款）
   e2e:
