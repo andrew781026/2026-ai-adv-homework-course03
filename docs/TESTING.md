@@ -83,7 +83,7 @@ npm run postman   # = npm run openapi && node scripts/generate-postman.js
 
 ## CI（GitHub Actions）
 
-`.github/workflows/test.yml`（push / pull_request，ubuntu-latest + Node 22）共三個 job：
+`.github/workflows/test.yml`（push 到 main、pull_request、手動觸發；ubuntu-latest + Node 22）共三個 job。PR 上有新推送時會取消舊 run，避免重複執行：
 
 | Job | 內容 |
 |-----|------|

@@ -1,14 +1,19 @@
 name: Test
 
+# push 只在 main 觸發；其他分支透過 pull_request 觸發，避免同一次推送跑兩個 run
 on:
   push:
-    # e2e-screenshots 只放 CI 截圖，不需要跑測試
-    branches: ['**', '!e2e-screenshots']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# 同一個 PR 有新推送時取消尚未完成的舊 run；main 上的 run 一律跑完
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
