@@ -66,7 +66,8 @@ npm run test:e2e
 
 - 可用 `E2E_BASE_URL`、`E2E_EMAIL`、`E2E_PASSWORD` 覆寫
 - 測試開始時會清空登入帳號的購物車，並挑選一個有庫存且單價 < 1,500 的商品
-- 成功截圖輸出於 `tests/e2e/screenshots/`：`01-checkout.png`、`02-ecpay-success.png`、`03-order-paid.png`（已 gitignore）
+- 每個測試以 `about()` 撰寫說明、以 `snap(page, 名稱)` 擷取關鍵步驟；`screenshot: on` 另保留每個測試的最終畫面
+- 截圖另存於 `tests/e2e/screenshots/<測試名稱>-NN-<步驟>.png`，summary 輸出於 `tests/e2e/summary/`（皆已 gitignore）
 - 綠界導回 `/orders/:id?payment=pending` 後，頁面呼叫 `POST /api/orders/:id/check-payment`（QueryTradeInfo）更新為 `paid`
 
 ## Postman Collection
@@ -82,9 +83,19 @@ npm run postman   # = npm run openapi && node scripts/generate-postman.js
 
 ## CI（GitHub Actions）
 
-`.github/workflows/test.yml`：push / pull_request 時於 ubuntu-latest + Node 22 執行 `npm ci` → `npm run test:unit` → `npm run test:integration`。不跑 E2E、不啟動伺服器。
+`.github/workflows/test.yml`（push / pull_request，ubuntu-latest + Node 22）共三個 job：
+
+| Job | 內容 |
+|-----|------|
+| Unit & Integration Test | `npm run test:unit`、`npm run test:integration` 兩個步驟（作業要求的部分，不需啟動服務） |
+| E2E (Playwright) | 安裝 chromium → 背景啟動 `node server.js`（:3001）→ `npm run test:e2e`；上傳 `e2e-summary`、`playwright-report`（含 server.log）artifacts |
+| E2E summary & screenshots | 把截圖推到 orphan 分支 `e2e-screenshots`（`runs/<run id>-<attempt>/`，保留最近 20 次），再把 E2E 表格寫入 run Summary；fork PR 無法 push 時改用無圖版 |
 
 ### Run Summary
+
+**E2E**：`tests/e2e/summary-reporter.js`（Playwright reporter）輸出 `tests/e2e/summary/README.md`——一行總計，每個 spec 一張表：結果、測試名稱與說明（`about()`）、關鍵步驟連結（`snap()`）、耗時、最終畫面縮圖。`E2E_SCREENSHOT_BASE_URL` 未設定時圖片為相對路徑，可直接在本機預覽。
+
+**Unit / Integration**：
 
 - `tests/helpers/summary-reporter.mjs`（Vitest 自訂 reporter）把結果寫成 `summary/<SUMMARY_NAME>.md`：標題、一行總計，每個測試檔一張表（狀態、測試名稱、耗時；失敗附錯誤第一行，失敗的檔案預設展開）
 - workflow 最後一步彙整兩層結果表與各自明細，寫入 `$GITHUB_STEP_SUMMARY`；Unit 失敗時 Integration 仍會執行

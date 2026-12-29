@@ -2,7 +2,8 @@ name: Test
 
 on:
   push:
-    branches: ['**']
+    # e2e-screenshots 只放 CI 截圖，不需要跑測試
+    branches: ['**', '!e2e-screenshots']
   pull_request:
   workflow_dispatch:
 
@@ -63,9 +64,149 @@ jobs:
             echo "| Unit | \`npm run test:unit\` | $(badge "$UNIT") |"
             echo "| Integration | \`npm run test:integration\` | $(badge "$INTEGRATION") |"
             echo
-            echo "Node $(node -v) · commit \`${GITHUB_SHA::7}\` · E2E（Playwright + 綠界）需於本機啟動服務後執行 \`npm run test:e2e\`，不在 CI 範圍。"
+            echo "Node $(node -v) · commit \`${GITHUB_SHA::7}\` · E2E（Playwright + 綠界）結果見下方「E2E summary & screenshots」。"
             echo
             for f in summary/unit.md summary/integration.md; do
               if [ -f "$f" ]; then cat "$f"; echo; fi
             done
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # 對 CI 上啟動的伺服器跑 Playwright E2E（含綠界 staging 網路 ATM 付款）
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PORT: 3001
+      BASE_URL: http://localhost:3001
+      FRONTEND_URL: http://localhost:3001
+      JWT_SECRET: ci-e2e-jwt-secret
+      E2E_BASE_URL: http://localhost:3001
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Start server
+        run: |
+          npm run css:build
+          nohup node server.js > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf "$BASE_URL/api/shipping/methods" > /dev/null && echo "server is up" && exit 0
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: E2E Test
+        env:
+          # summary-reporter 以此網址連結截圖；e2e-summary job 會把截圖發佈到這個路徑
+          E2E_SCREENSHOT_BASE_URL: https://raw.githubusercontent.com/${{ github.repository }}/e2e-screenshots/runs/${{ github.run_id }}-${{ github.run_attempt }}
+        run: npm run test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-summary
+          path: tests/e2e/summary/
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        id: report
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+            tests/e2e/screenshots/
+            server.log
+          retention-days: 14
+
+      - name: Link the report in the run summary
+        if: ${{ !cancelled() && steps.report.outputs.artifact-url }}
+        env:
+          URL: ${{ steps.report.outputs.artifact-url }}
+        run: |
+          {
+            echo "### Playwright 報告與截圖"
+            echo "下載 [playwright-report]($URL)，解壓縮後執行 \`npx playwright show-report playwright-report\`。"
+            echo "每個測試都附有最終畫面，關鍵步驟另有命名截圖（Attachments）；server.log 為伺服器輸出。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # 在 run 的 Summary 頁顯示每個 E2E 測試的說明與截圖。Summary 只能以 URL 引用圖片，
+  # 因此截圖推到 orphan 分支 e2e-screenshots（runs/<run id>-<attempt>/），每次重建為單一 commit，只保留最近 20 次。
+  e2e-summary:
+    name: E2E summary & screenshots
+    needs: e2e
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # 一次只讓一個 run 發佈，避免互相覆蓋分支上的資料夾
+    concurrency:
+      group: e2e-screenshots
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        id: download
+        continue-on-error: true
+        with:
+          name: e2e-summary
+          path: summary
+
+      - name: Publish screenshots to the e2e-screenshots branch
+        id: publish
+        # fork PR 只有唯讀 token 無法 push，改用不含圖片的文字版 summary
+        if: >-
+          steps.download.outcome == 'success' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_DIR: runs/${{ github.run_id }}-${{ github.run_attempt }}
+          KEEP: 20
+        run: |
+          set -euo pipefail
+          git init -q site && cd site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          for attempt in 1 2 3 4 5; do
+            git rm -rq --cached . 2>/dev/null || true
+            find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+            lease=""
+            if git -c http.extraheader="$auth" fetch -q --depth=1 "$remote" e2e-screenshots; then
+              lease=$(git rev-parse FETCH_HEAD)
+              git checkout -q FETCH_HEAD -- . || true
+            fi
+            mkdir -p "$RUN_DIR"
+            cp -r ../summary/shots "$RUN_DIR/"
+            # 只保留最新 $KEEP 次（資料夾名稱為 <run id>-<attempt>）
+            ls -1 runs | sort -t- -k1,1n -k2,2n | head -n -"$KEEP" | sed 's|^|runs/|' | xargs -r rm -rf
+            printf '# E2E screenshots\n\nCI 自動產生，供 Actions run Summary 顯示 E2E 截圖；只保留最近 %s 次。\n' "$KEEP" > README.md
+            git checkout -q --orphan "publish-$attempt"
+            git add -A
+            git commit -q -m "E2E screenshots for run $GITHUB_RUN_ID"
+            if git -c http.extraheader="$auth" push -q --force-with-lease="refs/heads/e2e-screenshots:$lease" "$remote" HEAD:refs/heads/e2e-screenshots; then exit 0; fi
+            sleep $((attempt * 5))
+          done
+          exit 1
+
+      - name: Write the run summary
+        if: steps.download.outcome == 'success'
+        env:
+          PUBLISHED: ${{ steps.publish.outcome == 'success' }}
+        run: |
+          if [ "$PUBLISHED" = true ]; then cat summary/README.md; else cat summary/TEXT.md; fi >> "$GITHUB_STEP_SUMMARY"
