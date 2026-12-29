@@ -39,3 +39,16 @@ coverage/
 .claude/*.local.json
 public/css/output.css
 qa.md
+
+# Generated Postman collection (npm run postman)
+postman/
+
+# Playwright E2E artifacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+tests/e2e/screenshots/
+
+# Vitest summary reporter output (CI run Summary)
+summary/

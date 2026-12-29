@@ -1,248 +1,121 @@
 # 測試規範與指南
 
-## 測試框架
+## 分層與工具
 
-| 工具 | 用途 |
-|------|------|
-| [Vitest](https://vitest.dev/) | 測試執行器（相容 Jest API） |
-| [supertest](https://github.com/ladjs/supertest) | HTTP 請求測試（直接對 Express app 發請求，不啟動伺服器） |
+| 層級 | 目錄 | 工具 | 指令 | 資料庫 |
+|------|------|------|------|--------|
+| Unit | `tests/unit/` | Vitest（+ supertest） | `npm run test:unit` | 每次執行建立暫存 SQLite（`os.tmpdir()`），結束後刪除 |
+| Integration | `tests/integration/` | Vitest + supertest | `npm run test:integration` | `DB_PATH=:memory:` 記憶體 SQLite |
+| E2E | `tests/e2e/` | Playwright | `npm run test:e2e` | 使用**已啟動**的伺服器（預設 http://localhost:3001）與其資料庫 |
 
-## 執行指令
+`npm run test` = Unit + Integration（與 CI 相同）。
 
-```bash
-# 執行全部測試
-npm run test
+**任何測試都不會讀寫專案的 `database.sqlite`**：`src/database.js` 讀取 `DB_PATH`，由 Vitest 設定檔注入。
 
-# 等同於
-npx vitest run
-```
+## 設定檔
 
-## 測試設定
+### `vitest.unit.config.mjs`
 
-**設定檔**：`vitest.config.js`
+- `include: tests/unit/**/*.test.js`
+- `fileParallelism: false`：API 測試共用同一暫存資料庫，循序執行
+- `globalSetup: tests/helpers/global-setup.js`：測試前後刪除暫存資料庫（含 `-wal`、`-shm`）
+- `env`：`NODE_ENV=test`、`DB_PATH=<暫存檔>`、`JWT_SECRET`（未設定時使用測試用預設值，CI 無需 `.env`）
 
-```javascript
-export default defineConfig({
-  test: {
-    globals: true,          // describe/it/expect 為全域變數，無需 import
-    fileParallelism: false, // 停用檔案平行執行（循序執行）
-    sequence: {
-      files: [              // 指定執行順序
-        'tests/auth.test.js',
-        'tests/products.test.js',
-        'tests/cart.test.js',
-        'tests/orders.test.js',
-        'tests/adminProducts.test.js',
-        'tests/adminOrders.test.js',
-      ],
-    },
-    hookTimeout: 10000,     // beforeAll/afterAll 等 hook 的逾時時間（10 秒）
-  },
-});
-```
+### `vitest.integration.config.mjs`
+
+- `include: tests/integration/**/*.test.js`
+- `env.DB_PATH = ':memory:'`：每個測試檔各自擁有一個全新的記憶體資料庫（含種子資料）
+
+### `playwright.config.js`
+
+- `baseURL`：`E2E_BASE_URL` 或 `http://localhost:3001`
+- **不設定 `webServer`**：請先 `npm run start`
+- `workers: 1`、`timeout: 180s`（綠界測試環境較慢）
+- 失敗時保留 screenshot / video / trace 於 `test-results/`；HTML 報告於 `playwright-report/`
 
 ## 測試檔案表
 
-| 檔案 | 測試範圍 | 依賴 |
-|------|----------|------|
-| `tests/setup.js` | 輔助函式（非測試檔案） | — |
-| `tests/auth.test.js` | 註冊、登入、重複 email、個人資料 | 無（首先執行，建立種子資料） |
-| `tests/products.test.js` | 商品列表、分頁、詳情、404 | 依賴種子商品存在 |
-| `tests/cart.test.js` | 加入購物車、查看、更新數量、刪除、訪客 vs 登入 | 依賴商品存在 + 使用者認證 |
-| `tests/orders.test.js` | 建立訂單、空購物車、認證要求、訂單列表、詳情、付款 | 依賴購物車有品項 |
-| `tests/adminProducts.test.js` | 後台商品列表、新增、更新、刪除、權限檢查 | 依賴 admin 帳號 |
-| `tests/adminOrders.test.js` | 後台訂單列表、詳情、狀態篩選 | 依賴訂單存在 + admin 帳號 |
+| 檔案 | 範圍 |
+|------|------|
+| `tests/helpers/setup.js` | 輔助：`getAdminToken()`、`registerUser()`，匯出 `app`、`request` |
+| `tests/helpers/global-setup.js` | Unit 暫存資料庫清理 |
+| `tests/unit/shipping.test.js` | Shipping 模組：宅配、超商、1,499 / 1,500 門檻、偏遠、急件、多項附加費、滿額免運 + 附加費、非法輸入 |
+| `tests/unit/auth.test.js` | 註冊、登入、重複 email、個人資料 |
+| `tests/unit/products.test.js` | 商品列表、分頁、詳情、404 |
+| `tests/unit/cart.test.js` | 購物車 CRUD、訪客 vs 登入 |
+| `tests/unit/orders.test.js` | 建立訂單、空購物車、認證、列表、詳情、付款 |
+| `tests/unit/adminProducts.test.js` | 後台商品 CRUD、權限 |
+| `tests/unit/adminOrders.test.js` | 後台訂單列表、詳情、篩選 |
+| `tests/integration/order-flow.test.js` | 登入 → 取得商品 → 加入購物車 → 建立含配送資訊的訂單；驗證狀態碼與格式、orders / order_items 寫入、運費、總額、庫存扣除、購物車清空；失敗情境（庫存不足、配送方式不合法、交易中途錯誤 rollback）不留訂單、不扣庫存 |
+| `tests/e2e/checkout-ecpay.spec.js` | 登入 → 加入購物車 → 結帳（宅配 + 急件）→ 綠界網路 ATM → 台灣土地銀行 → Save → 付款成功 → 返回商店 → 「已付款」/ `paid` |
 
-## 執行順序與依賴關係
+## Integration Test 資料隔離
 
+- `beforeEach`：註冊並登入一個唯一的測試會員
+- 需要特定價格或庫存時以 `createProduct()` 直接寫入測試專用商品
+- `afterEach`：刪除該會員的 order_items、orders、cart_items、測試商品、會員本身，並移除測試建立的 trigger
+- rollback 測試以 SQLite `TRIGGER ... RAISE(ABORT)` 讓第二筆 `order_items` 寫入失敗，驗證整筆交易回滾
+
+## E2E Test
+
+```bash
+npm run start                       # 另開終端機，確保 http://localhost:3001 可用
+npx playwright install chromium     # 首次執行
+npm run test:e2e
 ```
-auth.test.js          ← 第 1 順位：建立使用者，驗證認證機制
-    ↓
-products.test.js      ← 第 2 順位：驗證種子商品（依賴 DB 初始化）
-    ↓
-cart.test.js          ← 第 3 順位：需要商品 + 認證 token
-    ↓
-orders.test.js        ← 第 4 順位：需要購物車有品項
-    ↓
-adminProducts.test.js ← 第 5 順位：需要 admin token
-    ↓
-adminOrders.test.js   ← 第 6 順位：需要訂單存在 + admin token
+
+- 可用 `E2E_BASE_URL`、`E2E_EMAIL`、`E2E_PASSWORD` 覆寫
+- 測試開始時會清空登入帳號的購物車，並挑選一個有庫存且單價 < 1,500 的商品
+- 成功截圖輸出於 `tests/e2e/screenshots/`：`01-checkout.png`、`02-ecpay-success.png`、`03-order-paid.png`（已 gitignore）
+- 綠界導回 `/orders/:id?payment=pending` 後，頁面呼叫 `POST /api/orders/:id/check-payment`（QueryTradeInfo）更新為 `paid`
+
+## Postman Collection
+
+```bash
+npm run postman   # = npm run openapi && node scripts/generate-postman.js
 ```
 
-**為何要循序執行**：測試間存在資料依賴（例如 cart 測試新增的品項會在 orders 測試中用來建立訂單）。`fileParallelism: false` 確保測試檔案依序執行，避免競態條件。
+- 輸出 `postman/flower-shop.postman_collection.json`（已 gitignore）
+- 變數：`baseUrl`（預設 `http://localhost:3001`）、`token`、`sessionId`
+- Collection 層級 Bearer `{{token}}`；公開 API 為 `noauth`；購物車 API 另帶 `X-Session-Id: {{sessionId}}`
+- 「登入」「註冊」的 test script 會自動 `pm.collectionVariables.set('token', ...)`
 
-## 輔助函式說明
+## CI（GitHub Actions）
 
-**檔案**：`tests/setup.js`
+`.github/workflows/test.yml`：push / pull_request 時於 ubuntu-latest + Node 22 執行 `npm ci` → `npm run test:unit` → `npm run test:integration`。不跑 E2E、不啟動伺服器。
 
-### `getAdminToken()`
+### Run Summary
+
+- `tests/helpers/summary-reporter.mjs`（Vitest 自訂 reporter）把結果寫成 `summary/<SUMMARY_NAME>.md`：標題、一行總計，每個測試檔一張表（狀態、測試名稱、耗時；失敗附錯誤第一行，失敗的檔案預設展開）
+- workflow 最後一步彙整兩層結果表與各自明細，寫入 `$GITHUB_STEP_SUMMARY`；Unit 失敗時 Integration 仍會執行
+- 本機預覽：`SUMMARY_NAME=unit npm run test:unit -- --reporter=default --reporter=./tests/helpers/summary-reporter.mjs`（`summary/` 已 gitignore）
+
+## 撰寫新測試
+
+- 純函式 / 模組 → `tests/unit/`，直接 `require` 模組測試
+- 跨路由與資料庫 → `tests/integration/`，自行建立與清除資料，勿依賴其他檔案
+- 瀏覽器流程 → `tests/e2e/*.spec.js`，元素優先使用 `data-testid`
 
 ```javascript
-async function getAdminToken()
-```
-
-- **用途**：以種子管理員帳號（`admin@hexschool.com` / `12345678`）登入，回傳 JWT token
-- **回傳**：`string`（JWT token）
-- **使用場景**：所有需要 admin 權限的測試
-
-### `registerUser(overrides?)`
-
-```javascript
-async function registerUser(overrides = {})
-```
-
-- **用途**：註冊新測試使用者並回傳認證資訊
-- **參數**：
-  - `overrides.email`：自訂 email（預設：`test-{timestamp}-{random}@example.com`）
-  - `overrides.password`：自訂密碼（預設：`password123`）
-  - `overrides.name`：自訂名稱（預設：`測試使用者`）
-- **回傳**：`{ token: string, user: { id, email, name, role } }`
-- **使用場景**：需要一般使用者 token 的測試
-
-### 共用匯出
-
-```javascript
-module.exports = { app, request, getAdminToken, registerUser };
-```
-
-- `app`：Express 應用實例（從 `../app` 引入）
-- `request`：supertest 函式（已綁定 app）
-
-## 撰寫新測試的步驟
-
-### 1. 建立測試檔案
-
-在 `tests/` 下建立 `yourFeature.test.js`：
-
-```javascript
-const { app, request, getAdminToken, registerUser } = require('./setup');
+const { app, request, registerUser } = require('../helpers/setup');
 
 describe('Your Feature', () => {
   let token;
-  let adminToken;
-
   beforeAll(async () => {
-    // 取得測試用 token
-    const { token: userToken } = await registerUser();
-    token = userToken;
-    adminToken = await getAdminToken();
+    ({ token } = await registerUser());
   });
 
-  describe('GET /api/your-endpoint', () => {
-    it('should return data successfully', async () => {
-      const res = await request(app)
-        .get('/api/your-endpoint')
-        .set('Authorization', `Bearer ${token}`);
-
-      expect(res.status).toBe(200);
-      expect(res.body.data).toBeDefined();
-      expect(res.body.error).toBeNull();
-    });
-
-    it('should return 401 without token', async () => {
-      const res = await request(app)
-        .get('/api/your-endpoint');
-
-      expect(res.status).toBe(401);
-      expect(res.body.error).toBe('UNAUTHORIZED');
-    });
+  it('should return data successfully', async () => {
+    const res = await request(app).get('/api/your-endpoint').set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.error).toBeNull();
   });
-});
-```
-
-### 2. 註冊測試執行順序
-
-在 `vitest.config.js` 的 `sequence.files` 陣列中加入新檔案路徑，確保放在其依賴的測試之後：
-
-```javascript
-sequence: {
-  files: [
-    'tests/auth.test.js',
-    'tests/products.test.js',
-    'tests/cart.test.js',
-    'tests/orders.test.js',
-    'tests/adminProducts.test.js',
-    'tests/adminOrders.test.js',
-    'tests/yourFeature.test.js',  // ← 新增
-  ],
-},
-```
-
-### 3. 測試模式
-
-```javascript
-// 測試成功案例
-it('should create resource', async () => {
-  const res = await request(app)
-    .post('/api/resource')
-    .set('Authorization', `Bearer ${token}`)
-    .send({ name: 'test', value: 123 });
-
-  expect(res.status).toBe(201);
-  expect(res.body.data.name).toBe('test');
-});
-
-// 測試驗證錯誤
-it('should return 400 for missing fields', async () => {
-  const res = await request(app)
-    .post('/api/resource')
-    .set('Authorization', `Bearer ${token}`)
-    .send({});
-
-  expect(res.status).toBe(400);
-  expect(res.body.error).toBe('VALIDATION_ERROR');
-});
-
-// 測試權限
-it('should return 403 for non-admin', async () => {
-  const res = await request(app)
-    .get('/api/admin/resource')
-    .set('Authorization', `Bearer ${token}`);  // 一般使用者
-
-  expect(res.status).toBe(403);
-  expect(res.body.error).toBe('FORBIDDEN');
-});
-
-// 測試訪客模式（X-Session-Id）
-it('should work with session ID', async () => {
-  const sessionId = 'test-session-' + Date.now();
-  const res = await request(app)
-    .get('/api/cart')
-    .set('X-Session-Id', sessionId);
-
-  expect(res.status).toBe(200);
 });
 ```
 
 ## 常見陷阱
 
-### 1. 測試順序依賴
-
-測試檔案之間有隱式資料依賴。若調整 `sequence.files` 順序，可能導致後續測試因缺少前置資料而失敗。例如 `orders.test.js` 預期購物車中已有品項（由 `cart.test.js` 新增）。
-
-### 2. 共用資料庫狀態
-
-所有測試共用同一個 SQLite 資料庫檔案。測試中建立的資料不會自動清除，且可能影響後續測試。設計測試時應考慮：
-- 使用唯一的 email/名稱，避免衝突
-- `registerUser()` 已自動生成唯一 email（含 timestamp + random）
-
-### 3. bcrypt 速度
-
-測試環境下 `NODE_ENV=test` 會將 bcrypt salt rounds 降至 1，加速密碼雜湊。若未設定 `NODE_ENV=test`，每次註冊/登入會使用 10 rounds，顯著拖慢測試速度。
-
-> **注意**：seed admin 的 bcrypt rounds 取決於 `database.js` 首次執行時的 `NODE_ENV`。但 `authRoutes.js` 中的 `register` 端點固定使用 `bcrypt.hashSync(password, 10)`（寫死 10 rounds），不受 NODE_ENV 影響。
-
-### 4. hookTimeout 設定
-
-`hookTimeout: 10000`（10 秒）。若 `beforeAll` 中需要多次 HTTP 請求（如註冊 + 登入 + 加入購物車），應注意是否超時。
-
-### 5. 無 afterAll 清理
-
-目前測試未實作資料清理。每次完整測試運行會累積測試資料在 `database.sqlite` 中。這通常不影響測試結果（因為使用唯一識別碼），但長期可能使測試資料庫膨脹。
-
-### 6. supertest 直接使用 app
-
-測試透過 `request(app)` 直接對 Express 實例發送請求，不會啟動實際 HTTP 伺服器。這意味著：
-- 不需要管理埠號衝突
-- 不會觸發 `server.js` 中的 `app.listen()`
-- `database.js` 在 `require('../app')` 時即初始化（建表 + 種子資料）
+1. **Unit API 測試共用暫存資料庫**：同一次執行內資料會累積，請使用唯一 email / 名稱（`registerUser()` 已自動處理）。
+2. **bcrypt 速度**：`NODE_ENV=test` 讓種子管理員使用 1 round；`register` 端點固定 10 rounds。
+3. **E2E 依賴外部服務**：綠界 staging 偶有延遲或改版，失敗時先看 `test-results/` 的 trace。
+4. **E2E 會實際扣庫存並建立訂單**：作用於伺服器使用的資料庫，請勿對正式環境執行。

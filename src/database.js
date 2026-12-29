@@ -3,11 +3,14 @@ const path = require('path');
 const bcrypt = require('bcrypt');
 const { v4: uuidv4 } = require('uuid');
 
-const dbPath = path.join(__dirname, '..', 'database.sqlite');
+// DB_PATH 可指定其他資料庫檔案，或 ':memory:' 使用記憶體資料庫（測試用）
+const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'database.sqlite');
 const db = new Database(dbPath);
 
-// Enable WAL mode for better performance
-db.pragma('journal_mode = WAL');
+// Enable WAL mode for better performance (memory DB 不支援 WAL)
+if (dbPath !== ':memory:') {
+  db.pragma('journal_mode = WAL');
+}
 db.pragma('foreign_keys = ON');
 
 function initializeDatabase() {
@@ -73,6 +76,22 @@ function initializeDatabase() {
     db.exec(`ALTER TABLE orders ADD COLUMN merchant_trade_no TEXT`);
   } catch (e) {
     // Column already exists, ignore
+  }
+
+  // Migration: add shipping columns
+  const shippingColumns = [
+    'subtotal INTEGER',
+    'shipping_fee INTEGER NOT NULL DEFAULT 0',
+    "shipping_method TEXT NOT NULL DEFAULT 'home'",
+    'is_remote_area INTEGER NOT NULL DEFAULT 0',
+    'is_urgent INTEGER NOT NULL DEFAULT 0',
+  ];
+  const existingColumns = db.prepare('PRAGMA table_info(orders)').all().map(c => c.name);
+  for (const def of shippingColumns) {
+    const name = def.split(' ')[0];
+    if (!existingColumns.includes(name)) {
+      db.exec(`ALTER TABLE orders ADD COLUMN ${def}`);
+    }
   }
 
   // Seed data

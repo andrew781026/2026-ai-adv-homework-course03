@@ -8,12 +8,15 @@
 | 商品瀏覽 | ✅ 完成 | 公開商品列表與詳情 |
 | 購物車管理 | ✅ 完成 | 雙模式認證（JWT / Session ID） |
 | 訂單管理 | ✅ 完成 | 建立、查詢、模擬付款 |
+| 配送運費 | ✅ 完成 | Shipping 模組：宅配 / 超商、滿額免運、偏遠地區與當日急件附加費 |
 | 綠界金流串接 | ✅ 完成 | ECPay AIO 付款、QueryTradeInfo 查詢驗證 |
 | 後台商品管理 | ✅ 完成 | 商品 CRUD |
 | 後台訂單管理 | ✅ 完成 | 訂單查詢與狀態篩選 |
 | 前台頁面 | ✅ 完成 | EJS + Tailwind CSS |
 | 後台頁面 | ✅ 完成 | EJS + Tailwind CSS |
-| 測試 | ✅ 完成 | Vitest + supertest，6 個測試檔案 |
+| 測試 | ✅ 完成 | Unit（Vitest）、Integration（Vitest + supertest + 記憶體 SQLite）、E2E（Playwright + 綠界測試環境） |
+| Postman Collection | ✅ 完成 | `npm run postman` 由 openapi.json 產生 |
+| CI | ✅ 完成 | GitHub Actions 自動執行 Unit / Integration Test |
 | API 文件 | ✅ 完成 | Swagger/OpenAPI 生成 |
 
 ---
@@ -231,26 +234,67 @@
 | recipientName | string | 是 | 非空 |
 | recipientEmail | string | 是 | 符合 email 正則 |
 | recipientAddress | string | 是 | 非空 |
+| shippingMethod | string | 否 | `home`（宅配，預設）或 `cvs`（超商取貨） |
+| isRemoteArea | boolean | 否 | 偏遠地區，預設 false（亦接受 `"true"/"false"`、`1/0`） |
+| isUrgent | boolean | 否 | 當日急件，預設 false |
 
 **業務邏輯**：
 1. 驗證收件人三個欄位皆存在
 2. 驗證 recipientEmail 格式
+2-1. 以 `normalizeShippingInput()` 驗證配送欄位，不合法 → 400 VALIDATION_ERROR
 3. 從 `cart_items JOIN products` 取得購物車品項（僅查 `user_id`，不含 session）
 4. 購物車為空 → 400 CART_EMPTY
 5. 逐品項檢查庫存，不足者收集名稱 → 400「以下商品庫存不足：名稱1, 名稱2」
-6. 計算 `totalAmount = Σ(price × quantity)`
+6. 計算 `subtotal = Σ(price × quantity)`，以 `calculateShipping()` 計算運費，`totalAmount = subtotal + shippingFee`
 7. 生成 `orderNo = ORD-YYYYMMDD-{5碼UUID大寫}`
 8. **Transaction**：INSERT order → INSERT order_items（快照名稱+價格） → UPDATE stock → DELETE cart_items
-9. 回傳 201 + 訂單詳情
+9. 回傳 201 + 訂單詳情（含 `subtotal`、`shipping_fee`、`shipping_method`、`is_remote_area`、`is_urgent`、`shipping` 明細）
 
 **錯誤情境**：
 
 | 狀態碼 | 錯誤碼 | 情境 |
 |--------|--------|------|
 | 400 | VALIDATION_ERROR | 缺少收件人欄位 |
+| 400 | VALIDATION_ERROR | 配送方式或附加費旗標不合法 |
 | 400 | VALIDATION_ERROR | Email 格式不正確 |
 | 400 | CART_EMPTY | 購物車為空 |
 | 400 | STOCK_INSUFFICIENT | 庫存不足（訊息中列出所有不足商品名稱） |
+
+## 配送運費（Shipping）
+
+### 運費規則
+
+| 配送條件 | 費用 |
+|---|---|
+| 宅配基本運費（`home`） | 120 元 |
+| 超商取貨（`cvs`） | 60 元 |
+| 商品小計滿 1,500 元 | 免基本運費（附加費照收） |
+| 偏遠地區 | 加收 200 元 |
+| 當日急件 | 加收 250 元 |
+
+範例：小計 2,000 元 + 宅配 + 偏遠 + 急件 → 運費 0 + 200 + 250 = 450，總額 2,450。
+
+### Shipping 模組（src/utils/shipping.js）
+
+| 函式 | 說明 |
+|------|------|
+| `calculateShipping({ subtotal, shippingMethod, isRemoteArea, isUrgent })` | 回傳 `{ shippingMethod, subtotal, freeShipping, baseFee, remoteSurcharge, urgentSurcharge, shippingFee, total }`；subtotal 非非負整數或配送方式不合法時拋出 `TypeError` |
+| `normalizeShippingInput(input)` | 驗證並正規化 request 輸入，回傳 `{ error, value }` |
+| 常數 | `SHIPPING_METHODS`、`FREE_SHIPPING_THRESHOLD`、`REMOTE_AREA_SURCHARGE`、`URGENT_SURCHARGE` |
+
+### GET /api/shipping/quote — 試算運費（公開）
+
+Query：`subtotal`（必填，非負整數）、`shippingMethod`、`isRemoteArea`、`isUrgent`。回傳 `calculateShipping()` 結果；結帳頁以此即時顯示運費，確保前後端規則一致。
+
+### GET /api/shipping/methods — 配送方式清單（公開）
+
+回傳 `{ methods: [{ value, label, baseFee }] }`。
+
+### 前端
+
+- 結帳頁：配送方式 radio（宅配 / 超商取貨）、「偏遠地區」「當日急件」勾選框，訂單摘要顯示基本運費、附加費、運費合計與總計
+- 購物車頁：僅顯示商品小計，運費於結帳時計算
+- 訂單詳情 / 後台訂單詳情：顯示商品小計、運費（含配送方式與附加費標示）、總計
 
 ### GET /api/orders — 訂單列表
 

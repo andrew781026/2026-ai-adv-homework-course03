@@ -58,6 +58,7 @@
 
       <button
         @click="addToCart"
+        data-testid="add-to-cart"
         :disabled="adding || product.stock <= 0"
         class="w-full bg-rose-primary text-white py-3 rounded-full text-sm font-medium hover:bg-rose-dark transition-colors disabled:opacity-50"
       >

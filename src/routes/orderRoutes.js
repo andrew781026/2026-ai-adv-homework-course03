@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const db = require('../database');
 const authMiddleware = require('../middleware/authMiddleware');
 const { queryTradeInfo, verifyCheckMacValue, ECPAY_CONFIG } = require('../utils/ecpay');
+const { normalizeShippingInput, calculateShipping } = require('../utils/shipping');
 
 const router = express.Router();
 
@@ -38,6 +39,19 @@ function generateOrderNo() {
  *                 format: email
  *               recipientAddress:
  *                 type: string
+ *               shippingMethod:
+ *                 type: string
+ *                 enum: [home, cvs]
+ *                 default: home
+ *                 description: 配送方式（home 宅配 120 元、cvs 超商取貨 60 元；小計滿 1,500 元免基本運費）
+ *               isRemoteArea:
+ *                 type: boolean
+ *                 default: false
+ *                 description: 偏遠地區（加收 200 元）
+ *               isUrgent:
+ *                 type: boolean
+ *                 default: false
+ *                 description: 當日急件（加收 250 元）
  *     responses:
  *       201:
  *         description: 訂單建立成功
@@ -53,8 +67,26 @@ function generateOrderNo() {
  *                       type: string
  *                     order_no:
  *                       type: string
+ *                     subtotal:
+ *                       type: integer
+ *                       description: 商品小計
+ *                     shipping_fee:
+ *                       type: integer
+ *                       description: 運費（基本運費 + 附加費）
+ *                     shipping_method:
+ *                       type: string
+ *                       enum: [home, cvs]
+ *                     is_remote_area:
+ *                       type: integer
+ *                       enum: [0, 1]
+ *                     is_urgent:
+ *                       type: integer
+ *                       enum: [0, 1]
+ *                     shipping:
+ *                       $ref: '#/components/schemas/ShippingQuote'
  *                     total_amount:
  *                       type: integer
+ *                       description: 訂單總額（小計 + 運費）
  *                     status:
  *                       type: string
  *                     items:
@@ -76,10 +108,10 @@ function generateOrderNo() {
  *                 message:
  *                   type: string
  *       400:
- *         description: 購物車為空或庫存不足或收件資訊缺失
+ *         description: 購物車為空、庫存不足、收件資訊缺失或配送資訊不合法
  */
 router.post('/', (req, res) => {
-  const { recipientName, recipientEmail, recipientAddress } = req.body;
+  const { recipientName, recipientEmail, recipientAddress } = req.body || {};
   const userId = req.user.userId;
 
   if (!recipientName || !recipientEmail || !recipientAddress) {
@@ -98,6 +130,16 @@ router.post('/', (req, res) => {
       message: 'Email 格式不正確'
     });
   }
+
+  const shippingInput = normalizeShippingInput(req.body);
+  if (shippingInput.error) {
+    return res.status(400).json({
+      data: null,
+      error: 'VALIDATION_ERROR',
+      message: shippingInput.error
+    });
+  }
+  const { shippingMethod, isRemoteArea, isUrgent } = shippingInput.value;
 
   // Get cart items with product info
   const cartItems = db.prepare(
@@ -127,10 +169,12 @@ router.post('/', (req, res) => {
     });
   }
 
-  // Calculate total
-  const totalAmount = cartItems.reduce(
+  // Calculate subtotal, shipping fee and total
+  const subtotal = cartItems.reduce(
     (sum, item) => sum + item.product_price * item.quantity, 0
   );
+  const shipping = calculateShipping({ subtotal, shippingMethod, isRemoteArea, isUrgent });
+  const totalAmount = shipping.total;
 
   const orderId = uuidv4();
   const orderNo = generateOrderNo();
@@ -139,9 +183,15 @@ router.post('/', (req, res) => {
   // Transaction: create order, order items, deduct stock, clear cart
   const createOrder = db.transaction(() => {
     db.prepare(
-      `INSERT INTO orders (id, order_no, user_id, recipient_name, recipient_email, recipient_address, total_amount, merchant_trade_no)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(orderId, orderNo, userId, recipientName, recipientEmail, recipientAddress, totalAmount, merchantTradeNo);
+      `INSERT INTO orders (id, order_no, user_id, recipient_name, recipient_email, recipient_address,
+                           subtotal, shipping_fee, shipping_method, is_remote_area, is_urgent,
+                           total_amount, merchant_trade_no)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      orderId, orderNo, userId, recipientName, recipientEmail, recipientAddress,
+      subtotal, shipping.shippingFee, shippingMethod, isRemoteArea ? 1 : 0, isUrgent ? 1 : 0,
+      totalAmount, merchantTradeNo
+    );
 
     const insertItem = db.prepare(
       `INSERT INTO order_items (id, order_id, product_id, product_name, product_price, quantity)
@@ -169,6 +219,12 @@ router.post('/', (req, res) => {
     data: {
       id: order.id,
       order_no: order.order_no,
+      subtotal: order.subtotal,
+      shipping_fee: order.shipping_fee,
+      shipping_method: order.shipping_method,
+      is_remote_area: order.is_remote_area,
+      is_urgent: order.is_urgent,
+      shipping,
       total_amount: order.total_amount,
       status: order.status,
       items: orderItems,
@@ -266,6 +322,17 @@ router.get('/', (req, res) => {
  *                       type: string
  *                     recipient_address:
  *                       type: string
+ *                     subtotal:
+ *                       type: integer
+ *                     shipping_fee:
+ *                       type: integer
+ *                     shipping_method:
+ *                       type: string
+ *                       enum: [home, cvs]
+ *                     is_remote_area:
+ *                       type: integer
+ *                     is_urgent:
+ *                       type: integer
  *                     total_amount:
  *                       type: integer
  *                     status:

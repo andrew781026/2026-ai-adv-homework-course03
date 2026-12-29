@@ -1,4 +1,4 @@
-const { createApp, ref, computed, onMounted } = Vue;
+const { createApp, ref, computed, watch, onMounted } = Vue;
 
 createApp({
   setup() {
@@ -7,7 +7,20 @@ createApp({
     const loading = ref(true);
     const submitting = ref(false);
     const cartItems = ref([]);
-    const form = ref({ recipientName: '', recipientEmail: '', recipientAddress: '' });
+    const form = ref({
+      recipientName: '',
+      recipientEmail: '',
+      recipientAddress: '',
+      shippingMethod: 'home',
+      isRemoteArea: false,
+      isUrgent: false
+    });
+    const shippingMethods = ref([
+      { value: 'home', label: '宅配', baseFee: 120 },
+      { value: 'cvs', label: '超商取貨', baseFee: 60 }
+    ]);
+    const shipping = ref({ freeShipping: false, baseFee: 0, remoteSurcharge: 0, urgentSurcharge: 0, shippingFee: 0 });
+    const quoting = ref(false);
     const errors = ref({});
 
     const cartTotal = computed(function () {
@@ -15,6 +28,37 @@ createApp({
         return sum + item.product.price * item.quantity;
       }, 0);
     });
+
+    const currentMethodLabel = computed(function () {
+      const m = shippingMethods.value.find(function (x) { return x.value === form.value.shippingMethod; });
+      return m ? m.label : '';
+    });
+
+    // 運費由後端 Shipping 模組試算，確保與建立訂單時的計算一致
+    let quoteSeq = 0;
+    async function refreshShippingQuote() {
+      const seq = ++quoteSeq;
+      quoting.value = true;
+      try {
+        const params = new URLSearchParams({
+          subtotal: String(cartTotal.value),
+          shippingMethod: form.value.shippingMethod,
+          isRemoteArea: String(form.value.isRemoteArea),
+          isUrgent: String(form.value.isUrgent)
+        });
+        const res = await apiFetch('/api/shipping/quote?' + params.toString());
+        if (seq === quoteSeq) shipping.value = res.data;
+      } catch (e) {
+        Notification.show('運費試算失敗', 'error');
+      } finally {
+        if (seq === quoteSeq) quoting.value = false;
+      }
+    }
+
+    watch(
+      function () { return [cartTotal.value, form.value.shippingMethod, form.value.isRemoteArea, form.value.isUrgent]; },
+      refreshShippingQuote
+    );
 
     function validate() {
       errors.value = {};
@@ -53,6 +97,9 @@ createApp({
           window.location.href = '/cart';
           return;
         }
+        apiFetch('/api/shipping/methods').then(function (r) {
+          shippingMethods.value = r.data.methods;
+        }).catch(function () {});
       } catch (e) {
         window.location.href = '/cart';
         return;
@@ -60,6 +107,9 @@ createApp({
       loading.value = false;
     });
 
-    return { loading, submitting, cartItems, form, errors, cartTotal, submitOrder };
+    return {
+      loading, submitting, quoting, cartItems, form, errors, cartTotal,
+      shippingMethods, shipping, currentMethodLabel, submitOrder
+    };
   }
 }).mount('#app');

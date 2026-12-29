@@ -39,7 +39,9 @@ npm run dev:server   # 啟動 Express 伺服器
 npm run dev:css      # Tailwind CSS watch 模式
 
 # 5. 執行測試
-npm run test
+npm run test:unit         # 單元測試（含 Shipping 模組）
+npm run test:integration  # 整合測試（記憶體 SQLite）
+npm run test:e2e          # E2E（需先 npm run start，首次需 npx playwright install chromium）
 
 # 6. 生成 OpenAPI 文件
 npm run openapi
@@ -61,8 +63,12 @@ npm run openapi
 | `npm run dev:server` | 僅啟動伺服器 |
 | `npm run dev:css` | Tailwind CSS watch 模式 |
 | `npm run css:build` | 編譯並壓縮 CSS |
-| `npm run test` | 執行全部測試 |
+| `npm run test` | Unit + Integration 測試 |
+| `npm run test:unit` | 單元測試（`tests/unit/`） |
+| `npm run test:integration` | 整合測試（`tests/integration/`） |
+| `npm run test:e2e` | Playwright E2E（`tests/e2e/`，對已啟動的 http://localhost:3001） |
 | `npm run openapi` | 生成 openapi.json |
+| `npm run postman` | 生成 openapi.json 並轉為 `postman/flower-shop.postman_collection.json` |
 
 ## 文件索引
 
