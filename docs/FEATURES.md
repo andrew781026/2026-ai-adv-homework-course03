@@ -16,7 +16,7 @@
 | 後台頁面 | ✅ 完成 | EJS + Tailwind CSS |
 | 測試 | ✅ 完成 | Unit（Vitest）、Integration（Vitest + supertest + 記憶體 SQLite）、E2E（Playwright + 綠界測試環境） |
 | Postman Collection | ✅ 完成 | `npm run postman` 由 openapi.json 產生 |
-| CI | ✅ 完成 | GitHub Actions 自動執行 Unit / Integration Test |
+| CI | ✅ 完成 | GitHub Actions：Unit & Integration、E2E（Playwright + 綠界）與含截圖的 run Summary |
 | API 文件 | ✅ 完成 | Swagger/OpenAPI 生成 |
 
 ---
@@ -36,7 +36,7 @@
 | name | string | 是 | 非空 |
 
 **業務邏輯**：
-- 密碼以 bcrypt 雜湊儲存（正式環境 salt rounds = 10，測試環境 = 1）
+- 密碼以 bcrypt 雜湊儲存（固定 10 rounds；`NODE_ENV=test` 只影響種子管理員）
 - 新使用者 role 固定為 `'user'`，無法透過 API 建立 admin
 - Email 唯一性由資料庫 UNIQUE 約束保證
 
@@ -85,7 +85,7 @@
 | 狀態碼 | 錯誤碼 | 情境 |
 |--------|--------|------|
 | 401 | UNAUTHORIZED | 未提供 token / token 無效或過期 |
-| 404 | NOT_FOUND | 使用者已被刪除（token 仍有效但 DB 中已不存在） |
+| 404 | NOT_FOUND | 使用者已被刪除（實際上 authMiddleware 會先查使用者並回 401，此分支正常情況下不會觸發） |
 
 ---
 
@@ -260,42 +260,6 @@
 | 400 | CART_EMPTY | 購物車為空 |
 | 400 | STOCK_INSUFFICIENT | 庫存不足（訊息中列出所有不足商品名稱） |
 
-## 配送運費（Shipping）
-
-### 運費規則
-
-| 配送條件 | 費用 |
-|---|---|
-| 宅配基本運費（`home`） | 120 元 |
-| 超商取貨（`cvs`） | 60 元 |
-| 商品小計滿 1,500 元 | 免基本運費（附加費照收） |
-| 偏遠地區 | 加收 200 元 |
-| 當日急件 | 加收 250 元 |
-
-範例：小計 2,000 元 + 宅配 + 偏遠 + 急件 → 運費 0 + 200 + 250 = 450，總額 2,450。
-
-### Shipping 模組（src/utils/shipping.js）
-
-| 函式 | 說明 |
-|------|------|
-| `calculateShipping({ subtotal, shippingMethod, isRemoteArea, isUrgent })` | 回傳 `{ shippingMethod, subtotal, freeShipping, baseFee, remoteSurcharge, urgentSurcharge, shippingFee, total }`；subtotal 非非負整數或配送方式不合法時拋出 `TypeError` |
-| `normalizeShippingInput(input)` | 驗證並正規化 request 輸入，回傳 `{ error, value }` |
-| 常數 | `SHIPPING_METHODS`、`FREE_SHIPPING_THRESHOLD`、`REMOTE_AREA_SURCHARGE`、`URGENT_SURCHARGE` |
-
-### GET /api/shipping/quote — 試算運費（公開）
-
-Query：`subtotal`（必填，非負整數）、`shippingMethod`、`isRemoteArea`、`isUrgent`。回傳 `calculateShipping()` 結果；結帳頁以此即時顯示運費，確保前後端規則一致。
-
-### GET /api/shipping/methods — 配送方式清單（公開）
-
-回傳 `{ methods: [{ value, label, baseFee }] }`。
-
-### 前端
-
-- 結帳頁：配送方式 radio（宅配 / 超商取貨）、「偏遠地區」「當日急件」勾選框，訂單摘要顯示基本運費、附加費、運費合計與總計
-- 購物車頁：僅顯示商品小計，運費於結帳時計算
-- 訂單詳情 / 後台訂單詳情：顯示商品小計、運費（含配送方式與附加費標示）、總計
-
 ### GET /api/orders — 訂單列表
 
 **行為描述**：回傳當前使用者的所有訂單，依建立時間降序排列。無分頁。
@@ -338,6 +302,44 @@ Query：`subtotal`（必填，非負整數）、`shippingMethod`、`isRemoteArea
 | 400 | VALIDATION_ERROR | action 不是 success 或 fail |
 | 400 | INVALID_STATUS | 訂單狀態不是 pending |
 | 404 | NOT_FOUND | 訂單不存在或非本人所有 |
+
+---
+
+## 配送運費（Shipping）
+
+### 運費規則
+
+| 配送條件 | 費用 |
+|---|---|
+| 宅配基本運費（`home`） | 120 元 |
+| 超商取貨（`cvs`） | 60 元 |
+| 商品小計滿 1,500 元 | 免基本運費（附加費照收） |
+| 偏遠地區 | 加收 200 元 |
+| 當日急件 | 加收 250 元 |
+
+範例：小計 2,000 元 + 宅配 + 偏遠 + 急件 → 運費 0 + 200 + 250 = 450，總額 2,450。
+
+### Shipping 模組（src/utils/shipping.js）
+
+| 函式 | 說明 |
+|------|------|
+| `calculateShipping({ subtotal, shippingMethod, isRemoteArea, isUrgent })` | 回傳 `{ shippingMethod, subtotal, freeShipping, baseFee, remoteSurcharge, urgentSurcharge, shippingFee, total }`；subtotal 非非負整數或配送方式不合法時拋出 `TypeError` |
+| `normalizeShippingInput(input)` | 驗證並正規化 request 輸入，回傳 `{ error, value }` |
+| 常數 | `SHIPPING_METHODS`、`FREE_SHIPPING_THRESHOLD`、`REMOTE_AREA_SURCHARGE`、`URGENT_SURCHARGE` |
+
+### GET /api/shipping/quote — 試算運費（公開）
+
+Query：`subtotal`（必填，非負整數）、`shippingMethod`、`isRemoteArea`、`isUrgent`。回傳 `calculateShipping()` 結果；結帳頁以此即時顯示運費，確保前後端規則一致。
+
+### GET /api/shipping/methods — 配送方式清單（公開）
+
+回傳 `{ methods: [{ value, label, baseFee }] }`。
+
+### 前端
+
+- 結帳頁：配送方式 radio（宅配 / 超商取貨）、「偏遠地區」「當日急件」勾選框，訂單摘要顯示基本運費、附加費、運費合計與總計
+- 購物車頁：僅顯示商品小計，運費於結帳時計算
+- 訂單詳情 / 後台訂單詳情：顯示商品小計、運費（含配送方式與附加費標示）、總計
 
 ---
 
@@ -393,9 +395,10 @@ Query：`subtotal`（必填，非負整數）、`shippingMethod`、`isRemoteArea
 2. 訂單已非 pending → 直接回傳現有狀態
 3. 訂單無 `merchant_trade_no` → 400
 4. 呼叫綠界 `POST /Cashier/QueryTradeInfo/V5`（TimeStamp 每次重新產生，有效期 3 分鐘）
-5. 驗證回應中的 CheckMacValue
-6. `TradeStatus === '1'` → 更新訂單狀態為 `paid`，回傳成功
-7. 其他 TradeStatus → 回傳「尚未完成付款」
+5. `TradeStatus === '1'` → 更新訂單狀態為 `paid`，回傳成功
+6. 其他 TradeStatus → 回傳「尚未完成付款」
+
+> **注意**：目前未驗證 QueryTradeInfo 回應中的 CheckMacValue（`verifyCheckMacValue` 已引入但未呼叫）。
 
 **錯誤情境**：
 

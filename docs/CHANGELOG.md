@@ -11,7 +11,10 @@
 - 結帳頁新增配送方式與附加費選項；訂單詳情、後台訂單顯示運費明細
 - 測試分層：`tests/unit`、`tests/integration`（記憶體 SQLite）、`tests/e2e`（Playwright + 綠界網路 ATM）
 - `npm run postman`：由 openapi.json 產生 Postman Collection（`{{baseUrl}}`、`token`、`sessionId`，登入自動存 JWT）
-- GitHub Actions `.github/workflows/test.yml`：自動執行 Unit / Integration Test
+- GitHub Actions `.github/workflows/test.yml`：Unit & Integration Test、E2E (Playwright)、E2E summary & screenshots 三個 job
+- E2E 新增「未登入導向登入」「結帳運費試算」兩案；每案以 `about()` 撰寫說明、`snap()` 擷取關鍵步驟
+- `tests/e2e/summary-reporter.js`、`tests/helpers/summary-reporter.mjs`：以相同格式將 E2E / Unit / Integration 結果寫入 run Summary；E2E 截圖發佈至 `e2e-screenshots` 分支（保留最近 20 次）
+- `docs/github-action_截圖留存/`：GitHub Actions Summary 全頁截圖
 - `DB_PATH` 環境變數：可指定資料庫檔案或 `:memory:`
 - 綠界 ECPay AIO 金流串接：結帳後導向綠界付款頁面完成真實付款流程
 - 新增 `src/utils/ecpay.js` 工具模組：CheckMacValue 簽章產生/驗證、ECPay 專用 URL 編碼、QueryTradeInfo API 查詢
@@ -20,6 +23,7 @@
 - 訂單新增 `merchant_trade_no` 欄位：對應綠界 MerchantTradeNo，由 order_no 去除連字號產生
 
 ### Changed
+- CI 觸發：push 僅於 `main`，其他分支經 pull_request 觸發；PR 有新推送時取消舊 run，避免一次推送跑兩個 run
 - 原有 API 測試移至 `tests/unit/`，改用暫存 SQLite，不再寫入專案的 `database.sqlite`
 - 購物車頁不再顯示寫死的運費（原滿 500 免運 / 150 元），改為結帳時計算
 - 結帳頁面（checkout.js）：送出訂單後導向綠界付款頁面，不再直接跳轉訂單詳情

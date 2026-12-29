@@ -6,10 +6,10 @@
 ├── app.js                          # Express 應用設定：view engine、靜態檔案、middleware 串接、路由掛載、404/錯誤處理
 ├── server.js                       # 伺服器啟動入口，監聽 PORT（預設 3001）
 ├── package.json                    # 專案設定與 npm scripts
-├── vitest.config.js                # Vitest 測試設定（循序執行、檔案順序）
 ├── swagger-config.js               # Swagger/OpenAPI 設定（OpenAPI 3.0.3）
 ├── generate-openapi.js             # 從 JSDoc 註解生成 openapi.json
-├── database.sqlite                 # SQLite 資料庫檔案（自動建立）
+├── openapi.json                    # 產生的 OpenAPI 文件（npm run openapi）
+├── database.sqlite                 # SQLite 資料庫檔案（自動建立；可用 DB_PATH 改路徑）
 ├── .env                            # 環境變數（不進版控）
 ├── .env.example                    # 環境變數範本
 │
@@ -21,12 +21,14 @@
 │   │   ├── sessionMiddleware.js    # 提取 X-Session-Id header → 設定 req.sessionId（訪客購物車用）
 │   │   └── errorHandler.js         # 全域錯誤處理：安全訊息對照表，500 一律回「伺服器內部錯誤」
 │   ├── utils/
-│   │   └── ecpay.js                # 綠界 ECPay 工具：CheckMacValue 簽章、URL 編碼、AIO 表單產生、QueryTradeInfo 查詢
+│   │   ├── ecpay.js                # 綠界 ECPay 工具：CheckMacValue 簽章、URL 編碼、AIO 表單產生、QueryTradeInfo 查詢
+│   │   └── shipping.js             # 運費計算：配送方式、滿額免運、偏遠 / 急件附加費
 │   └── routes/
 │       ├── authRoutes.js           # 認證路由：註冊、登入、個人資料
 │       ├── productRoutes.js        # 公開商品路由：列表（分頁）、詳情
 │       ├── cartRoutes.js           # 購物車路由：CRUD（含 dualAuth 雙模式認證邏輯）
-│       ├── orderRoutes.js          # 訂單路由：建立、列表、詳情、模擬付款、綠界付款查詢（全部需 JWT）
+│       ├── orderRoutes.js          # 訂單路由：建立（含運費）、列表、詳情、模擬付款、綠界付款查詢（全部需 JWT）
+│       ├── shippingRoutes.js       # 運費路由：試算、配送方式清單（公開）
 │       ├── adminProductRoutes.js   # 後台商品路由：CRUD（需 JWT + admin）
 │       ├── adminOrderRoutes.js     # 後台訂單路由：列表（含狀態篩選）、詳情（需 JWT + admin）
 │       └── pageRoutes.js           # 頁面路由：渲染 EJS 模板（無認證）+ 綠界付款表單頁
@@ -80,7 +82,8 @@
 ├── tests/
 │   ├── helpers/
 │   │   ├── setup.js                # 測試輔助：getAdminToken()、registerUser()
-│   │   └── global-setup.js         # Unit 測試前後清除暫存 SQLite
+│   │   ├── global-setup.js         # Unit 測試前後清除暫存 SQLite
+│   │   └── summary-reporter.mjs    # Vitest reporter：輸出 summary/<name>.md 供 CI run Summary
 │   ├── unit/                       # npm run test:unit
 │   │   ├── shipping.test.js        # Shipping 模組單元測試
 │   │   ├── auth.test.js            # 認證 API 測試
@@ -92,11 +95,12 @@
 │   ├── integration/                # npm run test:integration（記憶體 SQLite）
 │   │   └── order-flow.test.js      # 會員 → 購物車 → 建立訂單（含運費、庫存、rollback）
 │   └── e2e/                        # npm run test:e2e（Playwright，對已啟動的 :3001）
-│       └── checkout-ecpay.spec.js  # 結帳 → 綠界網路 ATM 付款 → 已付款
+│       ├── checkout-ecpay.spec.js  # 未登入導向、結帳運費試算、綠界網路 ATM 付款 → 已付款（3 案）
+│       └── summary-reporter.js     # Playwright reporter：輸出含截圖的 tests/e2e/summary/README.md
 │
 ├── scripts/
 │   └── generate-postman.js         # openapi.json → postman/*.postman_collection.json
-├── .github/workflows/test.yml      # CI：Unit + Integration Test
+├── .github/workflows/test.yml      # CI：Unit & Integration、E2E、E2E summary & screenshots 三個 job
 ├── playwright.config.js
 ├── vitest.unit.config.mjs
 └── vitest.integration.config.mjs
@@ -125,7 +129,8 @@ server.js
        │    ├─ /api/admin/orders   → adminOrderRoutes  (authMiddleware + adminMiddleware)
        │    ├─ /api/products     → productRoutes       (公開)
        │    ├─ /api/cart         → cartRoutes          (dualAuth)
-       │    └─ /api/orders       → orderRoutes         (authMiddleware)
+       │    ├─ /api/orders       → orderRoutes         (authMiddleware)
+       │    └─ /api/shipping     → shippingRoutes      (公開)
        ├─ 掛載頁面路由
        │    └─ /                 → pageRoutes          (公開)
        ├─ 404 handler（API 回 JSON，頁面回 EJS）
@@ -261,6 +266,8 @@ server.js
 | `FORBIDDEN` | 403 | 權限不足（非管理員存取後台路由） |
 | `NOT_FOUND` | 404 | 資源不存在（商品、訂單、購物車項目、使用者） |
 | `CONFLICT` | 409 | 資源衝突（Email 已註冊、商品有未完成訂單無法刪除） |
+| `NO_TRADE_NO` | 400 | 訂單無綠界交易編號，無法查詢付款狀態 |
+| `ECPAY_QUERY_ERROR` | 500 | 呼叫綠界 QueryTradeInfo API 失敗 |
 | `INTERNAL_ERROR` | 500 | 伺服器內部錯誤（一律回「伺服器內部錯誤」，不洩露細節） |
 
 ## 認證與授權機制
@@ -304,8 +311,8 @@ server.js
 ## 資料庫 Schema
 
 引擎：SQLite3（better-sqlite3，同步 API）  
-檔案：`database.sqlite`（專案根目錄，自動建立）  
-模式：WAL（Write-Ahead Logging），啟用 foreign keys
+檔案：預設 `database.sqlite`（專案根目錄，自動建立）；可由 `DB_PATH` 指定其他檔案或 `:memory:`  
+模式：WAL（Write-Ahead Logging，`:memory:` 時不啟用），啟用 foreign keys
 
 ### users
 
@@ -313,7 +320,7 @@ server.js
 |------|------|------|------|
 | id | TEXT | PRIMARY KEY | UUID v4 |
 | email | TEXT | UNIQUE NOT NULL | 使用者信箱（區分大小寫） |
-| password_hash | TEXT | NOT NULL | bcrypt 雜湊（salt rounds: 正式 10, 測試 1） |
+| password_hash | TEXT | NOT NULL | bcrypt 雜湊（註冊固定 10 rounds；種子管理員於 `NODE_ENV=test` 時為 1） |
 | name | TEXT | NOT NULL | 使用者名稱 |
 | role | TEXT | NOT NULL DEFAULT 'user', CHECK IN ('user','admin') | 角色 |
 | created_at | TEXT | NOT NULL DEFAULT datetime('now') | 建立時間 |
@@ -417,7 +424,7 @@ server.js
   │
   └─ 付款驗證
        └─ POST /api/orders/:id/check-payment
-            ├─ 呼叫綠界 QueryTradeInfo API（TimeStamp 每次重新產生）
+            ├─ 呼叫綠界 QueryTradeInfo API（TimeStamp 每次重新產生；目前未驗證回應的 CheckMacValue）
             ├─ TradeStatus === '1' → 更新訂單狀態為 paid
             └─ 其他 → 回傳「尚未完成付款」
 ```

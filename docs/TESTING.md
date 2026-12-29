@@ -8,7 +8,7 @@
 | Integration | `tests/integration/` | Vitest + supertest | `npm run test:integration` | `DB_PATH=:memory:` 記憶體 SQLite |
 | E2E | `tests/e2e/` | Playwright | `npm run test:e2e` | 使用**已啟動**的伺服器（預設 http://localhost:3001）與其資料庫 |
 
-`npm run test` = Unit + Integration（與 CI 相同）。
+`npm run test` = Unit + Integration（CI 的「Unit & Integration Test」job；CI 另有 E2E job）。
 
 **任何測試都不會讀寫專案的 `database.sqlite`**：`src/database.js` 讀取 `DB_PATH`，由 Vitest 設定檔注入。
 
@@ -31,7 +31,8 @@
 - `baseURL`：`E2E_BASE_URL` 或 `http://localhost:3001`
 - **不設定 `webServer`**：請先 `npm run start`
 - `workers: 1`、`timeout: 180s`（綠界測試環境較慢）
-- 失敗時保留 screenshot / video / trace 於 `test-results/`；HTML 報告於 `playwright-report/`
+- `screenshot: { mode: 'on', fullPage: true }`：每個測試都保留最終畫面；video / trace 僅失敗時保留，皆位於 `test-results/`
+- reporter：`list`、`html`（`playwright-report/`）、`./tests/e2e/summary-reporter.js`（`tests/e2e/summary/`）
 
 ## 測試檔案表
 
@@ -39,6 +40,8 @@
 |------|------|
 | `tests/helpers/setup.js` | 輔助：`getAdminToken()`、`registerUser()`，匯出 `app`、`request` |
 | `tests/helpers/global-setup.js` | Unit 暫存資料庫清理 |
+| `tests/helpers/summary-reporter.mjs` | Vitest reporter，輸出 `summary/<SUMMARY_NAME>.md`（CI run Summary） |
+| `tests/e2e/summary-reporter.js` | Playwright reporter，輸出含截圖的 `tests/e2e/summary/README.md` / `TEXT.md` |
 | `tests/unit/shipping.test.js` | Shipping 模組：宅配、超商、1,499 / 1,500 門檻、偏遠、急件、多項附加費、滿額免運 + 附加費、非法輸入 |
 | `tests/unit/auth.test.js` | 註冊、登入、重複 email、個人資料 |
 | `tests/unit/products.test.js` | 商品列表、分頁、詳情、404 |
@@ -47,7 +50,7 @@
 | `tests/unit/adminProducts.test.js` | 後台商品 CRUD、權限 |
 | `tests/unit/adminOrders.test.js` | 後台訂單列表、詳情、篩選 |
 | `tests/integration/order-flow.test.js` | 登入 → 取得商品 → 加入購物車 → 建立含配送資訊的訂單；驗證狀態碼與格式、orders / order_items 寫入、運費、總額、庫存扣除、購物車清空；失敗情境（庫存不足、配送方式不合法、交易中途錯誤 rollback）不留訂單、不扣庫存 |
-| `tests/e2e/checkout-ecpay.spec.js` | 登入 → 加入購物車 → 結帳（宅配 + 急件）→ 綠界網路 ATM → 台灣土地銀行 → Save → 付款成功 → 返回商店 → 「已付款」/ `paid` |
+| `tests/e2e/checkout-ecpay.spec.js` | 3 案：① 未登入開 `/checkout` 導向登入、登入後依 redirect 返回；② 結帳頁依配送方式 / 偏遠 / 急件 / 滿額門檻即時計算運費；③ 登入 → 加入購物車 → 結帳（宅配 + 急件）→ 綠界網路 ATM → 台灣土地銀行 → Save → 付款成功 → 返回商店 → 「已付款」/ `paid` |
 
 ## Integration Test 資料隔離
 
@@ -65,7 +68,7 @@ npm run test:e2e
 ```
 
 - 可用 `E2E_BASE_URL`、`E2E_EMAIL`、`E2E_PASSWORD` 覆寫
-- 測試開始時會清空登入帳號的購物車，並挑選一個有庫存且單價 < 1,500 的商品
+- 運費試算與付款兩案開始時會清空登入帳號的購物車，並挑選一個有庫存且單價 < 1,500 的商品
 - 每個測試以 `about()` 撰寫說明、以 `snap(page, 名稱)` 擷取關鍵步驟；`screenshot: on` 另保留每個測試的最終畫面
 - 截圖另存於 `tests/e2e/screenshots/<測試名稱>-NN-<步驟>.png`，summary 輸出於 `tests/e2e/summary/`（皆已 gitignore）
 - 綠界導回 `/orders/:id?payment=pending` 後，頁面呼叫 `POST /api/orders/:id/check-payment`（QueryTradeInfo）更新為 `paid`
