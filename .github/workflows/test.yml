@@ -1,0 +1,71 @@
+name: Test
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit & Integration Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+      JWT_SECRET: ci-test-jwt-secret
+      # 除了終端輸出，另以 summary-reporter 寫出 summary/<name>.md 供 run Summary 使用
+      SUMMARY_REPORTERS: --reporter=default --reporter=./tests/helpers/summary-reporter.mjs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit Test
+        id: unit
+        env:
+          SUMMARY_NAME: unit
+          SUMMARY_TITLE: Unit 測試結果
+        run: npm run test:unit -- $SUMMARY_REPORTERS
+
+      # Unit 失敗時仍執行，讓 Summary 同時呈現兩層結果
+      - name: Integration Test
+        id: integration
+        if: ${{ !cancelled() && steps.unit.conclusion != 'skipped' }}
+        env:
+          SUMMARY_NAME: integration
+          SUMMARY_TITLE: Integration 測試結果
+        run: npm run test:integration -- $SUMMARY_REPORTERS
+
+      - name: Write the run summary
+        if: ${{ !cancelled() }}
+        env:
+          UNIT: ${{ steps.unit.outcome }}
+          INTEGRATION: ${{ steps.integration.outcome }}
+        run: |
+          badge() { case "$1" in success) echo "✅ 通過";; failure) echo "❌ 失敗";; *) echo "⏭️ $1";; esac; }
+          {
+            echo "# 🌸 花卉電商測試報告"
+            echo
+            echo "| 層級 | 指令 | 結果 |"
+            echo "|---|---|:-:|"
+            echo "| Unit | \`npm run test:unit\` | $(badge "$UNIT") |"
+            echo "| Integration | \`npm run test:integration\` | $(badge "$INTEGRATION") |"
+            echo
+            echo "Node $(node -v) · commit \`${GITHUB_SHA::7}\` · E2E（Playwright + 綠界）需於本機啟動服務後執行 \`npm run test:e2e\`，不在 CI 範圍。"
+            echo
+            for f in summary/unit.md summary/integration.md; do
+              if [ -f "$f" ]; then cat "$f"; echo; fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"

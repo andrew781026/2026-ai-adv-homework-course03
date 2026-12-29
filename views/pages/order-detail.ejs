@@ -23,6 +23,8 @@
           <p class="text-xs text-text-muted mt-1">建立日期：{{ new Date(order.created_at).toLocaleDateString('zh-TW') }}</p>
         </div>
         <span
+          data-testid="order-status"
+          :data-status="order.status"
           class="text-xs px-3 py-1 rounded-full font-medium"
           :class="statusMap[order.status]?.cls || 'bg-gray-100 text-gray-600'"
         >
@@ -62,9 +64,19 @@
           </tr>
         </tbody>
         <tfoot>
+          <tr v-if="order.subtotal != null">
+            <td colspan="3" class="pt-3 text-right text-text-secondary">商品小計</td>
+            <td class="pt-3 text-right text-text-primary">NT$ {{ order.subtotal.toLocaleString() }}</td>
+          </tr>
+          <tr v-if="order.subtotal != null">
+            <td colspan="3" class="pt-1 text-right text-text-secondary">
+              運費（{{ shippingMethodLabel[order.shipping_method] || order.shipping_method }}<span v-if="order.is_remote_area">・偏遠地區</span><span v-if="order.is_urgent">・當日急件</span>）
+            </td>
+            <td class="pt-1 text-right text-text-primary" data-testid="order-shipping-fee">NT$ {{ order.shipping_fee.toLocaleString() }}</td>
+          </tr>
           <tr>
             <td colspan="3" class="pt-3 text-right font-bold text-text-primary">總計</td>
-            <td class="pt-3 text-right font-bold text-rose-primary text-lg">NT$ {{ order.total_amount.toLocaleString() }}</td>
+            <td class="pt-3 text-right font-bold text-rose-primary text-lg" data-testid="order-total">NT$ {{ order.total_amount.toLocaleString() }}</td>
           </tr>
         </tfoot>
       </table>

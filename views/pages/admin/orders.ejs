@@ -136,6 +136,13 @@
                 </tr>
               </tbody>
             </table>
+            <div v-if="detailOrder.subtotal != null" class="mt-3 pt-2 border-t border-gray-100 space-y-1 text-right text-text-secondary">
+              <p>商品小計 NT$ {{ detailOrder.subtotal.toLocaleString() }}</p>
+              <p>
+                運費（{{ detailOrder.shipping_method === 'cvs' ? '超商取貨' : '宅配' }}<span v-if="detailOrder.is_remote_area">・偏遠地區</span><span v-if="detailOrder.is_urgent">・當日急件</span>）
+                NT$ {{ detailOrder.shipping_fee.toLocaleString() }}
+              </p>
+            </div>
             <div class="flex justify-end mt-3 pt-2 border-t border-gray-100">
               <span class="font-bold text-rose-primary text-lg">總計 NT$ {{ detailOrder.total_amount.toLocaleString() }}</span>
             </div>

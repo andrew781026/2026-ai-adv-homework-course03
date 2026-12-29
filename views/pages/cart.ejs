@@ -80,16 +80,18 @@
       </div>
       <div class="flex justify-between items-center mb-4 text-sm">
         <span class="text-text-secondary">運費</span>
-        <span class="text-text-primary">{{ total >= 500 ? '免運' : 'NT$ 150' }}</span>
+        <span class="text-text-muted">於結帳時依配送方式計算</span>
       </div>
+      <p class="text-xs text-text-muted mb-4">宅配 NT$ 120／超商取貨 NT$ 60，商品小計滿 NT$ 1,500 免基本運費</p>
       <div class="border-t border-gray-100 pt-4 flex justify-between items-center">
-        <span class="font-bold text-text-primary">總計</span>
+        <span class="font-bold text-text-primary">商品小計</span>
         <span class="font-bold text-xl text-rose-primary">
-          NT$ {{ (total + (total >= 500 ? 0 : 150)).toLocaleString() }}
+          NT$ {{ total.toLocaleString() }}
         </span>
       </div>
       <button
         @click="goCheckout"
+        data-testid="go-checkout"
         class="w-full mt-4 bg-rose-primary text-white py-3 rounded-full text-sm font-medium hover:bg-rose-dark transition-colors"
       >
         前往結帳

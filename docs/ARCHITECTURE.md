@@ -77,14 +77,29 @@
 │           ├── admin-products.js   # 後台商品管理腳本
 │           └── admin-orders.js     # 後台訂單管理腳本
 │
-└── tests/
-    ├── setup.js                    # 測試輔助：getAdminToken()、registerUser()
-    ├── auth.test.js                # 認證 API 測試
-    ├── products.test.js            # 商品 API 測試
-    ├── cart.test.js                # 購物車 API 測試
-    ├── orders.test.js              # 訂單 API 測試
-    ├── adminProducts.test.js       # 後台商品 API 測試
-    └── adminOrders.test.js         # 後台訂單 API 測試
+├── tests/
+│   ├── helpers/
+│   │   ├── setup.js                # 測試輔助：getAdminToken()、registerUser()
+│   │   └── global-setup.js         # Unit 測試前後清除暫存 SQLite
+│   ├── unit/                       # npm run test:unit
+│   │   ├── shipping.test.js        # Shipping 模組單元測試
+│   │   ├── auth.test.js            # 認證 API 測試
+│   │   ├── products.test.js        # 商品 API 測試
+│   │   ├── cart.test.js            # 購物車 API 測試
+│   │   ├── orders.test.js          # 訂單 API 測試
+│   │   ├── adminProducts.test.js   # 後台商品 API 測試
+│   │   └── adminOrders.test.js     # 後台訂單 API 測試
+│   ├── integration/                # npm run test:integration（記憶體 SQLite）
+│   │   └── order-flow.test.js      # 會員 → 購物車 → 建立訂單（含運費、庫存、rollback）
+│   └── e2e/                        # npm run test:e2e（Playwright，對已啟動的 :3001）
+│       └── checkout-ecpay.spec.js  # 結帳 → 綠界網路 ATM 付款 → 已付款
+│
+├── scripts/
+│   └── generate-postman.js         # openapi.json → postman/*.postman_collection.json
+├── .github/workflows/test.yml      # CI：Unit + Integration Test
+├── playwright.config.js
+├── vitest.unit.config.mjs
+└── vitest.integration.config.mjs
 ```
 
 ## 啟動流程
@@ -153,6 +168,13 @@ server.js
 | GET | `/api/orders/:id` | JWT | 訂單詳情 | orderRoutes.js |
 | PATCH | `/api/orders/:id/pay` | JWT | 模擬付款（開發除錯用） | orderRoutes.js |
 | POST | `/api/orders/:id/check-payment` | JWT | 查詢綠界付款狀態 | orderRoutes.js |
+
+### 運費（/api/shipping）
+
+| 方法 | 路徑 | 認證 | 說明 | 檔案 |
+|------|------|------|------|------|
+| GET | `/api/shipping/quote` | 無 | 試算運費 | shippingRoutes.js |
+| GET | `/api/shipping/methods` | 無 | 配送方式與基本運費 | shippingRoutes.js |
 
 ### 後台商品（/api/admin/products）
 
@@ -329,7 +351,12 @@ server.js
 | recipient_name | TEXT | NOT NULL | 收件人姓名 |
 | recipient_email | TEXT | NOT NULL | 收件人 Email |
 | recipient_address | TEXT | NOT NULL | 收件地址 |
-| total_amount | INTEGER | NOT NULL | 訂單總金額 |
+| subtotal | INTEGER | 可為 NULL（舊訂單） | 商品小計 |
+| shipping_fee | INTEGER | NOT NULL DEFAULT 0 | 運費（基本運費 + 附加費） |
+| shipping_method | TEXT | NOT NULL DEFAULT 'home' | 配送方式：`home` / `cvs` |
+| is_remote_area | INTEGER | NOT NULL DEFAULT 0 | 偏遠地區（0/1） |
+| is_urgent | INTEGER | NOT NULL DEFAULT 0 | 當日急件（0/1） |
+| total_amount | INTEGER | NOT NULL | 訂單總金額（subtotal + shipping_fee） |
 | status | TEXT | NOT NULL DEFAULT 'pending', CHECK IN ('pending','paid','failed') | 訂單狀態 |
 | merchant_trade_no | TEXT | 可為 NULL | 綠界交易編號（由 order_no 去除連字號產生，如 `ORD20260412A1B2C`） |
 | created_at | TEXT | NOT NULL DEFAULT datetime('now') | 建立時間 |
@@ -353,14 +380,15 @@ server.js
 用戶呼叫 POST /api/orders (需 JWT)
 │
 ├─ 1. 驗證收件人資訊（recipientName, recipientEmail, recipientAddress）
+├─ 1-1. 驗證配送資訊（shippingMethod, isRemoteArea, isUrgent）→ 400 VALIDATION_ERROR
 ├─ 2. 取得用戶購物車所有品項（JOIN products 取得即時價格與庫存）
 ├─ 3. 檢查購物車是否為空 → 400 CART_EMPTY
 ├─ 4. 檢查每個品項庫存是否充足 → 400 STOCK_INSUFFICIENT（列出所有不足商品名稱）
-├─ 5. 計算 totalAmount = Σ(price × quantity)
+├─ 5. subtotal = Σ(price × quantity)；calculateShipping() 算運費；totalAmount = subtotal + shippingFee
 ├─ 6. 生成 orderNo: ORD-YYYYMMDD-{5碼UUID}
 │
 └─ 7. 🔒 Transaction 開始
-     ├─ INSERT orders 記錄
+     ├─ INSERT orders 記錄（含 subtotal、shipping_fee、配送欄位）
      ├─ 對每個購物車品項：
      │   ├─ INSERT order_items（快照 product_name, product_price）
      │   └─ UPDATE products SET stock = stock - quantity

@@ -38,7 +38,7 @@ module.exports = db;
 
 注意事項：
 - `vitest.config.js` 使用 ESM（`import`），因為 Vitest 要求
-- 測試檔案（`tests/*.test.js`）使用 CommonJS
+- 測試檔案（`tests/unit|integration/*.test.js`、`tests/e2e/*.spec.js`）使用 CommonJS；Vitest 設定檔為 `.mjs`
 - 前端 JS（`public/js/`）在瀏覽器中以 `<script>` 載入，使用全域變數模式
 
 ## 新增 API 端點步驟
@@ -94,7 +94,7 @@ router.get('/profile', authMiddleware, (req, res) => { ... });
  */
 ```
 
-6. **撰寫測試**：在 `tests/` 下新增對應測試檔案
+6. **撰寫測試**：純函式放 `tests/unit/`；跨路由 + DB 的流程放 `tests/integration/`；瀏覽器流程放 `tests/e2e/`
 7. **更新 vitest.config.js**：在 `sequence.files` 中加入新測試檔案（注意順序依賴）
 
 ## 新增 Middleware 步驟
@@ -151,6 +151,9 @@ CREATE TABLE IF NOT EXISTS your_table (
 | `ADMIN_EMAIL` | 種子管理員信箱 | 選填 | `admin@hexschool.com` |
 | `ADMIN_PASSWORD` | 種子管理員密碼 | 選填 | `12345678` |
 | `NODE_ENV` | 執行環境 | 選填 | 無（影響 bcrypt salt rounds：`test` → 1，其他 → 10） |
+| `DB_PATH` | SQLite 檔案路徑，`:memory:` 為記憶體資料庫 | 選填 | `<專案>/database.sqlite`（測試設定會自動覆寫） |
+| `E2E_BASE_URL` | Playwright 測試目標網址 | 選填 | `http://localhost:3001` |
+| `E2E_EMAIL` / `E2E_PASSWORD` | E2E 登入帳號 | 選填 | `admin@hexschool.com` / `12345678` |
 | `ECPAY_MERCHANT_ID` | 綠界商店代號 | 選填（目前未使用） | `3002607` |
 | `ECPAY_HASH_KEY` | 綠界 HashKey | 選填（目前未使用） | — |
 | `ECPAY_HASH_IV` | 綠界 HashIV | 選填（目前未使用） | — |

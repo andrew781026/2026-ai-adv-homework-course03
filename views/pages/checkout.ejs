@@ -15,6 +15,7 @@
             <label class="block text-sm text-text-secondary mb-1">收件人姓名</label>
             <input
               v-model="form.recipientName"
+              data-testid="recipient-name"
               type="text"
               placeholder="請輸入收件人姓名"
               class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-rose-primary transition-colors"
@@ -26,6 +27,7 @@
             <label class="block text-sm text-text-secondary mb-1">Email</label>
             <input
               v-model="form.recipientEmail"
+              data-testid="recipient-email"
               type="email"
               placeholder="請輸入 Email"
               class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-rose-primary transition-colors"
@@ -37,6 +39,7 @@
             <label class="block text-sm text-text-secondary mb-1">收件地址</label>
             <input
               v-model="form.recipientAddress"
+              data-testid="recipient-address"
               type="text"
               placeholder="請輸入收件地址"
               class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-rose-primary transition-colors"
@@ -44,6 +47,49 @@
             />
             <p v-if="errors.recipientAddress" class="text-red-500 text-xs mt-1">{{ errors.recipientAddress }}</p>
           </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm p-6 mt-6">
+        <h2 class="font-medium text-text-primary mb-4">配送方式</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="配送方式">
+          <label
+            v-for="m in shippingMethods"
+            :key="m.value"
+            class="flex items-center justify-between border rounded-xl px-4 py-3 cursor-pointer transition-colors"
+            :class="form.shippingMethod === m.value ? 'border-rose-primary bg-rose-primary/5' : 'border-gray-200 hover:border-rose-primary/50'"
+          >
+            <span class="flex items-center gap-2 text-sm text-text-primary">
+              <input
+                type="radio"
+                name="shippingMethod"
+                :value="m.value"
+                v-model="form.shippingMethod"
+                :data-testid="'shipping-method-' + m.value"
+                class="accent-rose-primary"
+              />
+              {{ m.label }}
+            </span>
+            <span class="text-sm text-text-secondary">NT$ {{ m.baseFee }}</span>
+          </label>
+        </div>
+        <p class="text-xs text-text-muted mt-2">商品小計滿 NT$ 1,500 免基本運費（附加費另計）</p>
+
+        <div class="mt-4 space-y-2">
+          <label class="flex items-center justify-between text-sm cursor-pointer">
+            <span class="flex items-center gap-2 text-text-primary">
+              <input type="checkbox" v-model="form.isRemoteArea" data-testid="shipping-remote" class="accent-rose-primary" />
+              偏遠地區
+            </span>
+            <span class="text-text-secondary">+ NT$ 200</span>
+          </label>
+          <label class="flex items-center justify-between text-sm cursor-pointer">
+            <span class="flex items-center gap-2 text-text-primary">
+              <input type="checkbox" v-model="form.isUrgent" data-testid="shipping-urgent" class="accent-rose-primary" />
+              當日急件
+            </span>
+            <span class="text-text-secondary">+ NT$ 250</span>
+          </label>
         </div>
       </div>
     </div>
@@ -64,19 +110,32 @@
             <span>NT$ {{ cartTotal.toLocaleString() }}</span>
           </div>
           <div class="flex justify-between">
-            <span class="text-text-secondary">運費</span>
-            <span>{{ cartTotal >= 500 ? '免運' : 'NT$ 150' }}</span>
+            <span class="text-text-secondary">基本運費（{{ currentMethodLabel }}）</span>
+            <span data-testid="shipping-base-fee">{{ shipping.freeShipping ? '免運' : 'NT$ ' + shipping.baseFee.toLocaleString() }}</span>
+          </div>
+          <div v-if="shipping.remoteSurcharge" class="flex justify-between">
+            <span class="text-text-secondary">偏遠地區附加費</span>
+            <span>NT$ {{ shipping.remoteSurcharge.toLocaleString() }}</span>
+          </div>
+          <div v-if="shipping.urgentSurcharge" class="flex justify-between">
+            <span class="text-text-secondary">當日急件附加費</span>
+            <span>NT$ {{ shipping.urgentSurcharge.toLocaleString() }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-text-secondary">運費合計</span>
+            <span data-testid="shipping-fee">NT$ {{ shipping.shippingFee.toLocaleString() }}</span>
           </div>
         </div>
         <div class="border-t border-gray-100 pt-3 mt-3 flex justify-between items-center">
           <span class="font-bold text-text-primary">總計</span>
-          <span class="font-bold text-xl text-rose-primary">
-            NT$ {{ (cartTotal + (cartTotal >= 500 ? 0 : 150)).toLocaleString() }}
+          <span class="font-bold text-xl text-rose-primary" data-testid="order-total">
+            NT$ {{ (cartTotal + shipping.shippingFee).toLocaleString() }}
           </span>
         </div>
         <button
           @click="submitOrder"
-          :disabled="submitting"
+          data-testid="submit-order"
+          :disabled="submitting || quoting"
           class="w-full mt-4 bg-rose-primary text-white py-3 rounded-full text-sm font-medium hover:bg-rose-dark transition-colors disabled:opacity-50"
         >
           {{ submitting ? '處理中...' : '確認送出訂單' }}

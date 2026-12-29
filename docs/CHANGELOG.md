@@ -5,6 +5,14 @@
 ## [Unreleased]
 
 ### Added
+- 配送運費：新增 `src/utils/shipping.js`（宅配 120、超商 60、滿 1,500 免基本運費、偏遠 +200、急件 +250），整合至建立訂單流程
+- `orders` 新增 `subtotal`、`shipping_fee`、`shipping_method`、`is_remote_area`、`is_urgent` 欄位（自動遷移）
+- 新增 `GET /api/shipping/quote`、`GET /api/shipping/methods`
+- 結帳頁新增配送方式與附加費選項；訂單詳情、後台訂單顯示運費明細
+- 測試分層：`tests/unit`、`tests/integration`（記憶體 SQLite）、`tests/e2e`（Playwright + 綠界網路 ATM）
+- `npm run postman`：由 openapi.json 產生 Postman Collection（`{{baseUrl}}`、`token`、`sessionId`，登入自動存 JWT）
+- GitHub Actions `.github/workflows/test.yml`：自動執行 Unit / Integration Test
+- `DB_PATH` 環境變數：可指定資料庫檔案或 `:memory:`
 - 綠界 ECPay AIO 金流串接：結帳後導向綠界付款頁面完成真實付款流程
 - 新增 `src/utils/ecpay.js` 工具模組：CheckMacValue 簽章產生/驗證、ECPay 專用 URL 編碼、QueryTradeInfo API 查詢
 - 新增 `GET /ecpay/payment/:orderId` 頁面路由：產生自動送出的 ECPay 付款表單
@@ -12,6 +20,8 @@
 - 訂單新增 `merchant_trade_no` 欄位：對應綠界 MerchantTradeNo，由 order_no 去除連字號產生
 
 ### Changed
+- 原有 API 測試移至 `tests/unit/`，改用暫存 SQLite，不再寫入專案的 `database.sqlite`
+- 購物車頁不再顯示寫死的運費（原滿 500 免運 / 150 元），改為結帳時計算
 - 結帳頁面（checkout.js）：送出訂單後導向綠界付款頁面，不再直接跳轉訂單詳情
 - 訂單詳情頁面（order-detail.ejs / order-detail.js）：原「付款成功/失敗」模擬按鈕改為「查詢付款狀態」與「前往付款」按鈕；從綠界導回時自動觸發付款狀態查詢
 
